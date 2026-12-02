@@ -1,7 +1,7 @@
 -- The Loot tab: what the boss (or, with no boss picked, every boss) drops on the chosen
--- difficulty, with the chance one kill drops it. A class menu (your class first, as retail does)
--- and a slot menu narrow it down; items for some classes only (tier tokens and pieces) follow
--- the class menu. Hover for the item's tooltip (Shift compares with what you wear) and, for a
+-- difficulty, with the chance one kill drops it. A class menu (your class first, as retail does),
+-- a slot menu and a Hide Other checkbox narrow it down; items for some classes only (tier tokens
+-- and pieces) follow the class menu. Hover for the item's tooltip (Shift compares with what you wear) and, for a
 -- token, what it turns into for the class; Shift-click to link it, Ctrl-click to try it on.
 
 local J = Journal
@@ -182,14 +182,31 @@ local slotMenu = J.CreateDropdown(pane, 150, function ()
 	local items = { { text = "All slots", checked = not db.lootSlot, func = function () db.lootSlot = nil ; pane:Refresh(J.ctx) end } }
 	for _, s in ipairs(SLOTS) do
 		table.insert(items, { text = s.text, checked = db.lootSlot == s.key,
+			disabled = db.lootHideOther and s.key == "other" or nil,
 			func = function () db.lootSlot = s.key ; pane:Refresh(J.ctx) end })
 	end
 	return items
 end)
 slotMenu:SetPoint("LEFT", classMenu, "RIGHT", 6, 0)
 
+-- Hide the Other slot group (non-equip, shirt, bags, tabards, ammo, quivers) from the list,
+-- even with All slots picked. Saved per character, like the class and slot menus.
+local hideOtherCheck = J.CreateCheck(pane, "Hide Other")
+hideOtherCheck:SetPoint("LEFT", slotMenu, "RIGHT", 8, 0)
+hideOtherCheck:SetScript("OnClick", function (self)
+	local db = filterState()
+	db.lootHideOther = self:GetChecked() and true or nil
+	-- The slot menu on Other would show nothing while Other is hidden; fall back to All slots.
+	if db.lootHideOther and db.lootSlot == "other" then db.lootSlot = nil end
+	pane:Refresh(J.ctx)
+end)
+J.SetTooltip(hideOtherCheck, function (tip)
+	tip:SetText("Hide Other", 1, 1, 1)
+	tip:AddLine("Hides items in the Other slot group (non-equip, shirt, bags, tabards, ammo and quivers) from the loot list, even with All slots selected.", 1, 0.82, 0, true)
+end, "ANCHOR_TOP")
+
 local countText = pane:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-countText:SetPoint("LEFT", slotMenu, "RIGHT", 10, 0)
+countText:SetPoint("LEFT", hideOtherCheck, "RIGHT", hideOtherCheck.label:GetStringWidth() + 14, 0)
 countText:SetPoint("RIGHT", pane, "RIGHT", -4, 0)
 countText:SetJustifyH("RIGHT")
 
@@ -301,6 +318,7 @@ function pane:Refresh(ctx)
 	local slotLabel = "All slots"
 	for _, s in ipairs(SLOTS) do if s.key == db.lootSlot then slotLabel = s.text end end
 	slotMenu:SetText(slotLabel)
+	hideOtherCheck:SetChecked(db.lootHideOther and true or false)
 
 	local bossKey = ctx.boss and ctx.boss.key or "all"
 	local listKey = ctx.inst.id .. ":" .. bossKey .. ":" .. ctx.variant.id
@@ -319,7 +337,8 @@ function pane:Refresh(ctx)
 		local shown = {}
 		for _, d in ipairs(items or {}) do
 			local slotOk = not db.lootSlot or slotOf[d.invType] == db.lootSlot
-			if slotOk and usableBy(d, db.lootClass or nil) then table.insert(shown, d) end
+			local otherOk = not (db.lootHideOther and slotOf[d.invType] == "other")
+			if slotOk and otherOk and usableBy(d, db.lootClass or nil) then table.insert(shown, d) end
 		end
 		-- Every boss: in boss order, best chance first within a boss.
 		if every then
@@ -369,8 +388,12 @@ function pane:Refresh(ctx)
 			empty:SetText("The loot couldn't be loaded.")
 			empty:Show()
 		elseif #shown == 0 then
-			empty:SetText(total > 0 and "Nothing for this class or slot. Pick All classes or All slots to see everything."
-				or "This boss drops nothing the journal lists.")
+			if total > 0 then
+				empty:SetText(db.lootHideOther and "Nothing for this class or slot. Untick Hide Other, or pick All classes or All slots to see everything."
+					or "Nothing for this class or slot. Pick All classes or All slots to see everything.")
+			else
+				empty:SetText("This boss drops nothing the journal lists.")
+			end
 			empty:Show()
 		else
 			empty:Hide()
