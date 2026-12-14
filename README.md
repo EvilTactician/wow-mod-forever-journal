@@ -1,10 +1,10 @@
-# Journal 2.13.3
+# Journal 2.13.4
 
 <div align="center">
 
 ![Interface Version](https://img.shields.io/badge/Interface-30300-blue)
 ![WoW Version](https://img.shields.io/badge/WoW-3.3.5a-orange)
-[![Version](https://img.shields.io/badge/Version-2.13.3-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
+[![Version](https://img.shields.io/badge/Version-2.13.4-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
@@ -145,13 +145,17 @@ On the right, the heading's quests, chains together in the order they're done ("
 with the same rows as an instance's Quests tab: your status (available, in your log, ready to turn
 in, done, level too low, needs an earlier quest, later progression stage), who gives it and where
 when that's somewhere else, XP and money for your character, and reward items. A quest further
-along a chain says where the chain starts: the first quest, who gives it and where (click it for a
-map flag on that giver). Click a quest for its
+along a chain says where the chain starts for you: the first quest, who gives it and where (click it
+for a map flag on that giver); a chain with a start per faction shows your faction's. Quests only one
+class can do say "Class quest". Click a quest for its
 objectives and a map flag on its giver; Shift-click links it in chat. The search box finds quests
 by name anywhere, each with the heading it's under. The Filter menu hides done quests, quests you
 can't take now, or headings you've finished.
 
-Only quests your race and class can take are listed (game masters see all of them). A quest counts
+Only quests your race and class can take are listed (game masters see all of them). A quest any
+race may take that only the other faction's people hand out (their faction keeps it to them) is left
+out too, and a quest several people give (one per faction, say) names one you can talk to, on your
+continent where there is one. A quest counts
 when something hands it out (a creature or object, some only during their world event, an item, a
 spell, a script, the Dungeon Finder or the quest before it); disabled quests and quests whose giver
 is never spawned are left out. With mod-individual-progression, quest givers its `npc_ipp_*` and

@@ -401,6 +401,12 @@ namespace Journal
 
         // Who gives a quest (kind C/G/I, its entry, name) and where; false when the Quests tab doesn't know.
         bool GiverOf(uint32 questId, char& kind, uint32& entry, std::string& giver, std::string& where);
+        // The same for the player: a giver their faction can talk to, one on their continent first.
+        bool GiverFor(Player* player, uint32 questId, char& kind, uint32& entry, std::string& giver, std::string& where);
+
+        // Whether the player is shown a quest: their race and class, and someone they can talk to
+        // gives it (a quest any race may do stays with the faction of its givers). Game masters see all.
+        bool Visible(Player* player, Quest const* quest);
 
         // The quest log group a zone is listed in: 'E', 'K', 'O', 'N' for the continents (the blood
         // elf and draenei zones with their quest log's), 'D', 'R', 'B' for instances, 'X' else.
