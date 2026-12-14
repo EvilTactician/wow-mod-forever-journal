@@ -175,12 +175,17 @@ local function build(panel)
 	local reader = J.CreateScrollArea(right)
 	reader:SetPoint("TOPLEFT", right, "TOPLEFT", 12, -50)
 	reader:SetPoint("BOTTOMRIGHT", right, "BOTTOMRIGHT", -30, 10)
+	-- A fixed width, set before each text: a string sized by two anchors stops at a few lines.
 	local text = reader.content:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	text:SetPoint("TOPLEFT", reader.content, "TOPLEFT", 2, -2)
-	text:SetPoint("RIGHT", reader.content, "RIGHT", -2, 0)
 	text:SetJustifyH("LEFT")
 	text:SetJustifyV("TOP")
 	text:SetSpacing(3)
+
+	local function setReaderText(str)
+		text:SetWidth(math.max(200, reader:GetWidth() - 8))
+		text:SetText(str)
+	end
 
 	local placeholder = right:CreateFontString(nil, "OVERLAY", "GameFontDisable")
 	placeholder:SetPoint("TOP", right, "TOP", 0, -110)
@@ -423,11 +428,11 @@ local function build(panel)
 			title:SetTextColor(1, 0.82, 0)
 			subtitle:SetText(entry.where and ("Read in " .. entry.where) or "")
 			placeholder:Hide()
-			text:SetText("Loading...")
+			setReaderText("Loading...")
 			J.LoadBook(entry.id, function (book)
 				if mine ~= serial then return end
 				if not book then
-					text:SetText("The book couldn't be loaded. Try again in a moment.")
+					setReaderText("The book couldn't be loaded. Try again in a moment.")
 					return
 				end
 				local parts = {}
@@ -435,7 +440,7 @@ local function build(panel)
 					if #book.pages > 1 then table.insert(parts, "|cffffd200Page " .. i .. "|r") end
 					table.insert(parts, page)
 				end
-				text:SetText(table.concat(parts, "\n\n"))
+				setReaderText(table.concat(parts, "\n\n"))
 				reader:ScrollToTop()
 				reader:SetContentHeight(text:GetStringHeight() + 8)
 				if J.LoreIsNew(entry) then
@@ -464,14 +469,14 @@ local function build(panel)
 		title:SetTextColor(1, 0.82, 0)
 		subtitle:SetText(zone .. " - " .. kind)
 		placeholder:Hide()
-		text:SetText("Loading...")
+		setReaderText("Loading...")
 		J.LoadLoreEntry(entry.id, function (full)
 			if mine ~= serial then return end
 			if not full then
-				text:SetText("The entry couldn't be loaded. Try again in a moment.")
+				setReaderText("The entry couldn't be loaded. Try again in a moment.")
 				return
 			end
-			text:SetText(full.text)
+			setReaderText(full.text)
 			reader:ScrollToTop()
 			reader:SetContentHeight(text:GetStringHeight() + 8)
 			if J.LoreIsNew(entry) then
