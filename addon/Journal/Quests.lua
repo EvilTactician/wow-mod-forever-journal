@@ -152,6 +152,7 @@ local function flagText(q)
 	if bit.band(q.flags, 16) ~= 0 then table.insert(parts, "Heroic")
 	elseif bit.band(q.flags, 32) ~= 0 then table.insert(parts, "Raid")
 	elseif bit.band(q.flags, 8) ~= 0 then table.insert(parts, "Group") end
+	if bit.band(q.flags, 64) ~= 0 then table.insert(parts, "Class quest") end
 	return #parts > 0 and (" |cff9d9d9d(" .. table.concat(parts, ", ") .. ")|r") or ""
 end
 

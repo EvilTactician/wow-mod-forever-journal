@@ -2290,7 +2290,7 @@ namespace Journal::Index
     //   R,<quest>,<rewards id*n/...>,<choices id*n/...>
     //   S,<quest>,<first quest of its chain>,<quests in the chain>,<giver kind C/G/I/->,<first quest's name>,<giver>,<where>
     //     (a quest that's part of a chain only)
-    // flags: 1 daily, 2 weekly, 4 repeatable, 8 group/elite, 16 heroic, 32 raid
+    // flags: 1 daily, 2 weekly, 4 repeatable, 8 group/elite, 16 heroic, 32 raid, 64 class quest
     void HandleQuests(Player* player, std::string const& req, std::vector<std::string_view> const& args)
     {
         Instance const* inst = FindInstance(args, 2);
@@ -2310,7 +2310,7 @@ namespace Journal::Index
             Quest const* q = sObjectMgr->GetQuestTemplate(questId);
             if (!q)
                 continue;
-            if (!gm && (!player->SatisfyQuestRace(q, false) || !player->SatisfyQuestClass(q, false)))
+            if (!gm && !Quests::Visible(player, q))
                 continue;
             // One version of a quest (one per faction, say): the one the player is shown.
             if (uint32 shown = Quests::ShownVersion(player, questId); shown != questId
@@ -2320,7 +2320,22 @@ namespace Journal::Index
             Giver giver;
             if (auto g = sData.givers.find(questId); g != sData.givers.end())
                 giver = g->second;
-            Quests::AppendRows(player, q, giver.kind, giver.entry, giver.name, GiverPlace(giver), rows);
+            char kind = giver.kind;
+            uint32 entry = giver.entry;
+            std::string name = giver.name, where = GiverPlace(giver);
+            // When several give it (one per faction, say), one the player can talk to.
+            char otherKind = '-';
+            uint32 otherEntry = 0;
+            std::string otherName, otherWhere;
+            if (Quests::GiverFor(player, questId, otherKind, otherEntry, otherName, otherWhere)
+                && (otherKind != kind || otherEntry != entry))
+            {
+                kind = otherKind;
+                entry = otherEntry;
+                name = otherName;
+                where = otherWhere;
+            }
+            Quests::AppendRows(player, q, kind, entry, name, where, rows);
             ++count;
         }
         Send(player, "QR:" + req + ":" + std::to_string(inst->id) + ":" + std::to_string(count));
