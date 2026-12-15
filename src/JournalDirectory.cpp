@@ -437,6 +437,15 @@ namespace Journal::Directory
                 CollectSkills(spell.SpellId, votes, ranks, true);
             }
 
+            // A trainer with a class is that class's trainer, though some teach Parry or Dual Wield
+            // (both weapon skills).
+            if (trainer->GetTrainerType() == Trainer::Type::Class && trainer->GetTrainerRequirement())
+            {
+                entry.trainer = TrainerKind::Class;
+                entry.trainerValue = trainer->GetTrainerRequirement();
+                return;
+            }
+
             // Weapon masters are stored as class or as tradeskill trainers, depending on the data.
             if (std::any_of(votes.begin(), votes.end(), [](auto const& vote) { return IsWeaponSkill(vote.first); }))
             {
