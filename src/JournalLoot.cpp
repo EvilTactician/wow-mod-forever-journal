@@ -18,6 +18,10 @@
  * A reference shared by many loot tables is a world drop table (the level 30-35 greens and so
  * on); it is left out unless Journal.Loot.ShowWorldDrops is on, as retail's journal does.
  *
+ * Quest drops: the loot tables of every creature that drops an item a quest asks for (directly or
+ * through one reference) are read too, so a tooltip can show the chance one kill drops it. The
+ * addon asks per creature (UQ) and keeps the answer for the session.
+ *
  * A token is a quest or junk item handed in for other items: one of it is what a quest that
  * rewards items asks for (the tier 4-6 tokens, Ahn'Qiraj's and Naxxramas' 40 player ones, the Head
  * of Onyxia), or what a vendor's extended cost asks for (the tier 7-10 tokens). Items turned into
@@ -25,6 +29,7 @@
  */
 
 #include "Journal.h"
+#include "CreatureData.h"
 #include "DBCStores.h"
 #include "DatabaseEnv.h"
 #include "QueryResult.h"
@@ -73,6 +78,9 @@ namespace Journal::Loot
         std::vector<Drop> const sNone;
 
         constexpr std::size_t MAX_TOKEN_RESULTS = 40;
+
+        // Every item a quest asks for (RequiredItemId).
+        std::unordered_set<uint32> sQuestItems;
 
         struct TokenResult
         {
@@ -627,6 +635,76 @@ namespace Journal::Loot
         Send(player, Acore::StringFormat("KR:{}:{}:{}", req, token, rows.size()));
         SendRows(player, "KD:" + req, rows);
         Send(player, "KE:" + req);
+    }
+
+    void PrepareQuestDrops(LootIds& ids)
+    {
+        sQuestItems.clear();
+        for (auto const& [id, quest] : sObjectMgr->GetQuestTemplates())
+            for (uint8 i = 0; i < QUEST_ITEM_OBJECTIVES_COUNT; ++i)
+                if (uint32 item = quest->RequiredItemId[i])
+                    sQuestItems.insert(item);
+        if (sQuestItems.empty())
+            return;
+
+        // Creature loot tables with one of them, directly or through one reference. Read in full
+        // once each: an IN list on Item can't use the table's index.
+        std::unordered_set<uint32> tables;
+        if (QueryResult result = WorldDatabase.Query("SELECT CAST(Entry AS UNSIGNED), CAST(Item AS UNSIGNED) "
+            "FROM creature_loot_template WHERE Reference = 0"))
+            do
+            {
+                Field* f = result->Fetch();
+                if (sQuestItems.count(uint32(f[1].Get<uint64>())))
+                    tables.insert(uint32(f[0].Get<uint64>()));
+            } while (result->NextRow());
+        if (QueryResult result = WorldDatabase.Query("SELECT CAST(c.Entry AS UNSIGNED), CAST(r.Item AS UNSIGNED) "
+            "FROM creature_loot_template c JOIN reference_loot_template r ON r.Entry = c.Reference "
+            "WHERE c.Reference > 0 AND r.Reference = 0"))
+            do
+            {
+                Field* f = result->Fetch();
+                if (sQuestItems.count(uint32(f[1].Get<uint64>())))
+                    tables.insert(uint32(f[0].Get<uint64>()));
+            } while (result->NextRow());
+
+        std::vector<uint32>& creature = ids[std::size_t(Store::Creature)];
+        std::unordered_set<uint32> have(creature.begin(), creature.end());
+        uint32 added = 0;
+        for (uint32 table : tables)
+            if (have.insert(table).second)
+            {
+                creature.push_back(table);
+                ++added;
+            }
+        LOG_INFO("server.loading", ">> mod-forever-journal: {} quest items, {} creature loot tables that drop them ({} more to read)",
+            sQuestItems.size(), tables.size(), added);
+    }
+
+    // UR:<req>:<entry>:<rows>, then UD rows <item>,<chance x100>,<flags>,<name>, then UE:<req>.
+    // Every quest item the creature drops, whoever asks: the addon picks the ones its quests need.
+    void HandleQuestDrops(Player* player, std::string const& req, std::vector<std::string_view> const& args)
+    {
+        uint32 entry = 0;
+        if (args.size() < 3 || !ParseUInt(args[2], entry))
+        {
+            SendError(player, req, "bad");
+            return;
+        }
+        std::vector<std::string> rows;
+        if (CreatureTemplate const* cinfo = sObjectMgr->GetCreatureTemplate(entry))
+            if (cinfo->lootid)
+                for (Drop const& d : For(Store::Creature, cinfo->lootid))
+                {
+                    if (!sQuestItems.count(d.item))
+                        continue;
+                    if (ItemTemplate const* proto = sObjectMgr->GetItemTemplate(d.item))
+                        rows.push_back(Acore::StringFormat("{},{},{},{}", d.item, uint32(std::lround(d.chance * 100.0f)),
+                            d.flags, Escape(proto->Name1, 60)));
+                }
+        Send(player, Acore::StringFormat("UR:{}:{}:{}", req, entry, rows.size()));
+        SendRows(player, "UD:" + req, rows);
+        Send(player, "UE:" + req);
     }
 
     uint32 Hash(uint32 seed)

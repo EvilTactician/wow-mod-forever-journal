@@ -113,6 +113,17 @@ Journal.Collections.ShowUnobtainable = 0
 Journal.Quests.Enable = 1
 
 #
+#    Journal.QuestDrops.Enable
+#        Description: Work out, for every creature that drops an item a quest asks for, the chance
+#                     one kill drops it, so addons (DragonUI's creature tooltips) can show it. Read
+#                     once at startup with the rest of the loot; nothing is sent unless an addon
+#                     asks about a creature.
+#        Default:     1
+#
+
+Journal.QuestDrops.Enable = 1
+
+#
 #    Journal.Directory.Enable
 #        Description: The Directory tab: every friendly trainer, flight master, innkeeper, bank,
 #                     auction house, mailbox, vendor and other service on the continents, nearest

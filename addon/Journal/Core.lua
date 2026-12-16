@@ -21,6 +21,7 @@ J.HELLO_HINTS = 512
 J.HELLO_MODELS = 1024
 J.HELLO_LIVE = 2048
 J.HELLO_QUEST_LINKS = 4096
+J.HELLO_QUEST_DROPS = 8192
 
 -- What this addon can do, sent with HELLO (AddonFeatureFlags in src/Journal.h): open a tab when
 -- the server says OPEN (the Town Guide spell and .find), and answer OPENED.
@@ -286,6 +287,7 @@ local pending = {}
 -- list answers: first letter of the R/D/E codes per command
 local LISTS = { E = true, D = true, B = true, S = true, A = true, L = true, K = true, Q = true, T = true, F = true, C = true, W = true, O = true,
 	G = true, Z = true, X = true, I = true, N = true, Y = true, U = true, V = true, J = true, P = true }
+-- (U: also the UQ quest drops answer.)
 
 local function send(msg)
 	SendAddonMessage(J.PREFIX, msg, "WHISPER", UnitName("player"))

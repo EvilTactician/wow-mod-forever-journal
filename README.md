@@ -1,10 +1,10 @@
-# Journal 2.13.5
+# Journal 2.14.0
 
 <div align="center">
 
 ![Interface Version](https://img.shields.io/badge/Interface-30300-blue)
 ![WoW Version](https://img.shields.io/badge/WoW-3.3.5a-orange)
-[![Version](https://img.shields.io/badge/Version-2.13.5-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
+[![Version](https://img.shields.io/badge/Version-2.14.0-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
@@ -299,6 +299,20 @@ required; older servers continue to support the existing Journal tabs.
 
 Not yet checked in a game client: the hover hints and the server changes behind them.
 
+### Quest drop chances
+
+The server also works out, for every creature that drops an item a quest asks for, the chance one
+kill drops it: from the realm's own loot tables and drop rates, the same way as the boss loot
+(see [How it works](#how-it-works)). Other addons ask for it per creature through `Journal.API` 4
+(see [Tabs from other addons](#tabs-from-other-addons)); [my DragonUI fork](https://github.com/EvilTactician/wow-addon-DragonUI)
+uses it to add the chance to the quest lines of creature tooltips, such as
+"- Un'Goro Soil: 3/25 (32%)". Nothing is sent until an addon asks, and each creature is asked
+about at most once per session. `Journal.QuestDrops.Enable` turns it off.
+
+What the chance can't know: drops with extra conditions (flagged, not worked out), items a script
+adds at kill time rather than the loot tables, and `Rate.Drop.Item.GroupAmount`. Quest items in
+world drop tables are left out unless `Journal.Loot.ShowWorldDrops` is on.
+
 ## How it works
 
 The addon asks the server through addon whispers to itself (prefix `JNL`, like
@@ -524,7 +538,8 @@ To remove the module, take it out of the build and run
 See `conf/mod_forever_journal.conf.dist`: master switch, rares, learning abilities, era locks,
 the world drop threshold, showing world drops or grey and white items, the quest cap, the
 collections (`Journal.Collections.Enable`), listing unobtainable mounts, pets and toys
-(`Journal.Collections.ShowUnobtainable`), the Quests tab (`Journal.Quests.Enable`) and the
+(`Journal.Collections.ShowUnobtainable`), the Quests tab (`Journal.Quests.Enable`), quest drop
+chances for other addons (`Journal.QuestDrops.Enable`) and the
 Directory (`Journal.Directory.*`: on or off, the Town Guide spell and whether it's taught at login,
 how many places a list shows, the gossip menu's page size, saving worked-out zones) and the Lore
 tab (`Journal.Lore.Enable`).
@@ -598,7 +613,7 @@ end
 ```
 
 `panel` fills the window's content area (about 870 by 530). `Journal.API` is the version of this
-interface (3). `Journal.IsTabShown(key)` tells whether the journal is open on a tab.
+interface (4). `Journal.IsTabShown(key)` tells whether the journal is open on a tab.
 
 From `Journal.API` 2, `Journal.OpenQuest(questId, done)` opens the Quests tab on a quest: its
 heading picked, the quest scrolled to, opened and marked, whatever the filters (one the character
@@ -632,6 +647,28 @@ calls `callback()` each time the list is loaded or reloaded, so a map can redraw
 if Journal and (Journal.API or 0) >= 3 then
     Journal.OnInstanceLevels(RefreshEntrancePins)
     local versions = Journal.InstanceLevels(lfgId)   -- nil: use your own levels for now
+end
+```
+
+From `Journal.API` 4, `Journal.CreatureQuestDrops(entry)` gives the items quests ask for that one
+kill of a creature can drop, by creature entry: `nil` while unknown (the first call asks the realm,
+once per creature per session; also `nil` when the realm's module doesn't offer it), `{}` when it
+drops none. Every quest item it drops is listed, not only the player's quests', so pick the ones
+the quest log needs:
+
+```lua
+{ { item = 11018, name = "Un'Goro Soil", chance = 32.18, questOnly = false, conditional = false }, ... }
+```
+
+`chance` is 0-100 per kill, with the realm's drop rates; `questOnly` items only drop while you have
+the quest; `conditional` ones have extra drop conditions, so the chance may not apply.
+`Journal.OnCreatureQuestDrops(callback)` calls `callback(entry)` when a creature's answer arrives,
+so a tooltip can be redrawn:
+
+```lua
+if Journal and (Journal.API or 0) >= 4 then
+    Journal.OnCreatureQuestDrops(function (entry) RedrawTooltipIfShowing(entry) end)
+    local drops = Journal.CreatureQuestDrops(entry)   -- nil: not known yet
 end
 ```
 

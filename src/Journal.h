@@ -68,6 +68,7 @@ namespace Journal
         HELLO_MODELS      = 0x400, // R: creature records for previews of creatures never seen
         HELLO_LIVE        = 0x800, // T: coins in hand and Black Market auctions for a collectible
         HELLO_QUEST_LINKS = 0x1000, // I: the heading a quest is under; S rows: where a quest's chain starts
+        HELLO_QUEST_DROPS = 0x2000, // UQ: a creature's chances to drop items quests ask for (tooltips)
     };
 
     // What the addon can do, sent as HELLO's second field.
@@ -145,6 +146,7 @@ namespace Journal
         bool showUnobtainable = false;
         bool quests = true;
         bool directory = true;
+        bool questDrops = true;
     };
 
     Config& GetConfig();
@@ -304,6 +306,16 @@ namespace Journal
 
         // K:<req>:<item> -> KR, KD rows, KE: what a token turns into.
         void HandleTokens(Player* player, std::string const& req, std::vector<std::string_view> const& args);
+
+        // ---- quest drops ------------------------------------------------------------------------
+
+        // Adds the loot tables of every creature that drops an item a quest asks for, so their
+        // chances are worked out with the rest. Before Load.
+        void PrepareQuestDrops(LootIds& ids);
+
+        // UQ:<req>:<creature entry> -> UR, UD rows, UE: the chance one kill of the creature drops
+        // each item a quest asks for.
+        void HandleQuestDrops(Player* player, std::string const& req, std::vector<std::string_view> const& args);
     }
 
     // ---- JournalAbilities.cpp: what a creature casts --------------------------------------------

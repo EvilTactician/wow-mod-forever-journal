@@ -1770,6 +1770,9 @@ namespace Journal::Index
         // The collections' sources: whatever drops a mount, a pet or a toy.
         if (GetConfig().collections)
             Collections::Prepare(lootIds);
+        // Every creature that drops an item a quest asks for: the chances for tooltips.
+        if (GetConfig().questDrops)
+            Loot::PrepareQuestDrops(lootIds);
         Loot::Load(lootIds);
         Loot::BuildTokens();
 

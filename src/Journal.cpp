@@ -280,6 +280,7 @@ namespace Journal
             sConfig.collections = sConfigMgr->GetOption<bool>("Journal.Collections.Enable", true);
             sConfig.showUnobtainable = sConfigMgr->GetOption<bool>("Journal.Collections.ShowUnobtainable", false);
             sConfig.quests = sConfigMgr->GetOption<bool>("Journal.Quests.Enable", true);
+            sConfig.questDrops = sConfigMgr->GetOption<bool>("Journal.QuestDrops.Enable", true);
             sConfig.rares = sConfigMgr->GetOption<bool>("Journal.Rares", true);
             sConfig.eraLocks = sConfigMgr->GetOption<bool>("Journal.EraLocks", true);
             sConfig.worldDropThreshold = std::max<uint32>(sConfigMgr->GetOption<uint32>("Journal.Loot.WorldDropThreshold", 25), 2);
@@ -324,6 +325,8 @@ namespace Journal
                 flags |= HELLO_COLLECTIONS | HELLO_LIVE;
             if (sConfig.quests)
                 flags |= HELLO_QUESTS | HELLO_QUEST_LINKS;
+            if (sConfig.questDrops)
+                flags |= HELLO_QUEST_DROPS;
             if (Directory::Ready())
                 flags |= HELLO_DIRECTORY;
             if (Lore::Ready())
@@ -547,6 +550,8 @@ namespace Journal
                 Lore::HandleBook(player, req, args);
             else if (command == "R")
                 HandleCreatureRecords(player, req, args);
+            else if (command == "UQ" && sConfig.questDrops)
+                Loot::HandleQuestDrops(player, req, args);
             else
                 SendError(player, req, "unknown");
         }

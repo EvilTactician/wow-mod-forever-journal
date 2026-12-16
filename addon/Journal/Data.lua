@@ -181,6 +181,49 @@ function Journal.OnInstanceLevels(callback)
 	if type(callback) == "function" then table.insert(levelCallbacks, callback) end
 end
 
+-----------------------------------------
+-- quest drops (Journal.API 4)
+--
+-- For other addons: the items quests ask for that one kill of a creature can drop, with the chance
+-- it drops each, worked out from the realm's loot tables like the boss loot. By creature entry;
+-- nil while unknown (asking starts loading it, once per creature per session), {} when it drops
+-- none. Each: { item = id, name = "Un'Goro Soil", chance = 32.18 (0-100), questOnly = true when it
+-- only drops while you have the quest, conditional = true when it has extra drop conditions }.
+-- Every quest item it drops, not only your quests': pick the ones your quest log needs.
+-- Journal.OnCreatureQuestDrops(callback) calls callback(entry) when a creature's answer arrives.
+local questDrops, questDropsAsked = {}, {}
+local questDropCallbacks = {}
+
+function Journal.CreatureQuestDrops(entry)
+	entry = tonumber(entry)
+	if not entry or entry <= 0 then return nil end
+	local known = questDrops[entry]
+	if known then return known end
+	if questDropsAsked[entry] or not J.Has(J.HELLO_QUEST_DROPS) then return nil end
+	questDropsAsked[entry] = true
+	J.Request("UQ", { tostring(entry) }, function (result, err)
+		if err or not result then
+			questDropsAsked[entry] = nil   -- asked again on a later hover
+			return
+		end
+		local list = {}
+		for _, r in ipairs(result.rows) do
+			local item, chance, flags = tonumber(r[1]), tonumber(r[2]), tonumber(r[3]) or 0
+			if item and chance then
+				table.insert(list, { item = item, name = J.Unescape(tostring(r[4] or "-")), chance = chance / 100,
+					questOnly = bit.band(flags, 1) ~= 0, conditional = bit.band(flags, 4) ~= 0 })
+			end
+		end
+		questDrops[entry] = list
+		for _, callback in ipairs(questDropCallbacks) do callback(entry) end
+	end)
+	return nil
+end
+
+function Journal.OnCreatureQuestDrops(callback)
+	if type(callback) == "function" then table.insert(questDropCallbacks, callback) end
+end
+
 J.On("INSTANCES_LOADED", function ()
 	levelsByLfg = nil
 	for _, callback in ipairs(levelCallbacks) do pcall(callback) end

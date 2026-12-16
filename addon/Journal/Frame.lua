@@ -428,9 +428,10 @@ end
 --
 -- panel fills the window's content area. Journal.API tells registrants which version of this
 -- interface they talk to: 2 adds Journal.OpenQuest (QuestTab.lua), 3 Journal.InstanceLevels and
--- Journal.OnInstanceLevels (Data.lua).
+-- Journal.OnInstanceLevels (Data.lua), 4 Journal.CreatureQuestDrops and Journal.OnCreatureQuestDrops
+-- (Data.lua).
 
-Journal.API = 3
+Journal.API = 4
 
 local sections, ordered = {}, {}
 local tabCount = 0
