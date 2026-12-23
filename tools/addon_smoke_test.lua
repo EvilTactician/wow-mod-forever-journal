@@ -1677,7 +1677,8 @@ step("Show Map on an instance's page", function ()
 end)
 
 step("right-click on the Dungeon Finder's micro button", function ()
-	local up = LFDMicroButton.__scripts.OnMouseUp
+	local scripts = LFDMicroButton.__scripts
+	local function up(button, which) scripts.OnMouseDown(button, which) ; scripts.OnMouseUp(button, which) end
 	J.OpenSection("mounts")
 	up(LFDMicroButton, "LeftButton")
 	tick(0.1)
@@ -1694,6 +1695,7 @@ step("right-click on the Dungeon Finder's micro button", function ()
 	-- Pets & Mounts: left for the pets, right for the mounts
 	local pets = CollectionsMicroButton.__scripts
 	local function click() pets.PreClick() ; ToggleCollectionsJournal() ; pets.PostClick() end
+	pets.OnMouseDown(CollectionsMicroButton, "RightButton")
 	pets.OnMouseUp(CollectionsMicroButton, "RightButton")
 	tick(0.1)
 	assert(J.view.section == "mounts", "a right-click didn't open the mounts")
@@ -1701,18 +1703,33 @@ step("right-click on the Dungeon Finder's micro button", function ()
 	assert(JournalFrame:IsShown() and J.view.section == "pets", "a left-click didn't open the pets")
 	click()
 	assert(not JournalFrame:IsShown(), "a second left-click didn't close them")
+	local lines, add, isShown = {}, GameTooltip.AddLine, GameTooltip.IsShown
+	function GameTooltip.AddLine(_, text) lines[#lines + 1] = text end
+	function GameTooltip.IsShown() return true end
+	pets.OnEnter(CollectionsMicroButton)
+	scripts.OnEnter(LFDMicroButton)
+	GameTooltip.AddLine, GameTooltip.IsShown = add, isShown
+	assert(table.concat(lines, "|") == "Left-click: pets|Right-click: mounts|Right-click: dungeon journal", table.concat(lines, "|"))
 
-	-- the character's, only with an Appearances tab; and the last tab isn't shown on the way to another
+	-- the character's, only with a Transmog tab; and the last tab isn't shown on the way to another
 	local character = CharacterMicroButton.__scripts
-	character.OnMouseUp(CharacterMicroButton, "RightButton")
-	tick(0.1)
-	assert(not JournalFrame:IsShown(), "opened without an Appearances tab")
+	local function rightClickCharacter()
+		character.OnMouseDown(CharacterMicroButton, "RightButton")
+		-- the client's own handler toggles its window here, before the hook, and closes the journal for it
+		if CharacterFrame:IsShown() then CharacterFrame:Hide() else CharacterFrame:Show() ; JournalFrame:Hide() end
+		character.OnMouseUp(CharacterMicroButton, "RightButton")
+		tick(0.1)
+	end
+	rightClickCharacter()
+	CharacterFrame:Hide()
+	assert(not JournalFrame:IsShown(), "opened without a Transmog tab")
 	local shown = 0
-	Journal.RegisterTab({ key = "appearances", name = "Appearances", onShow = function () shown = shown + 1 end })
-	character.OnMouseUp(CharacterMicroButton, "RightButton")
-	tick(0.1)
-	assert(JournalFrame:IsShown() and J.view.section == "appearances" and shown == 1, "the Appearances tab didn't open")
-	JournalFrame:Hide()
+	Journal.RegisterTab({ key = "appearances", name = "Transmog", onShow = function () shown = shown + 1 end })
+	rightClickCharacter()
+	assert(JournalFrame:IsShown() and J.view.section == "appearances" and shown == 1, "the Transmog tab didn't open")
+	assert(not CharacterFrame:IsShown(), "the character window opened as well")
+	rightClickCharacter()
+	assert(not JournalFrame:IsShown() and not CharacterFrame:IsShown(), "a second right-click didn't close it")
 	up(LFDMicroButton, "RightButton")
 	tick(0.1)
 	assert(J.view.section == "dungeons" and shown == 1, "the last tab was shown before the Dungeons tab")

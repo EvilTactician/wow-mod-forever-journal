@@ -1,10 +1,10 @@
-# Journal 2.16.2
+# Journal 2.16.3
 
 <div align="center">
 
 ![Interface Version](https://img.shields.io/badge/Interface-30300-blue)
 ![WoW Version](https://img.shields.io/badge/WoW-3.3.5a-orange)
-[![Version](https://img.shields.io/badge/Version-2.16.2-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
+[![Version](https://img.shields.io/badge/Version-2.16.3-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
@@ -32,7 +32,7 @@ An [AzerothCore](https://www.azerothcore.org/) (WotLK 3.3.5a) module and addon t
   rare world drops.
 - Tabs from other addons: [mod-beast-collection](https://github.com/buildthehomelab/wow-mod-beast-collection)'s
   hunter **Beasts** field guide and [mod-transmog-plus](https://github.com/EvilTactician/wow-mod-transmog-plus)'s
-  **Appearances** show up here when they're installed.
+  **Transmog** show up here when they're installed.
 - Optional tabs from separate addons:
   - **Progression** ([JournalProgression](https://github.com/EvilTactician/JournalProgression)):
     your mod-individual-progression stage and what it takes to unlock the next.
@@ -42,7 +42,7 @@ An [AzerothCore](https://www.azerothcore.org/) (WotLK 3.3.5a) module and addon t
 
 Open it with **Shift-J**, the minimap button, `/journal`, `/quests`, `/directory`, `/lore`, `/mounts`,
 `/pets` or `/toys`. Right-clicking the Dungeon Finder's micro button opens the Dungeons tab, and
-the character's the Appearances tab where there is one. With DragonUI, its Pets & Mounts micro button opens
+the character's the Transmog tab where there is one. With DragonUI, its Pets & Mounts micro button opens
 the journal's Pets tab instead of DragonUI's own window, and a right-click the Mounts tab; its key binding
 opens whichever of the two was shown last.
 

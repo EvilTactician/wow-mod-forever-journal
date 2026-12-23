@@ -543,7 +543,7 @@ J.RefreshPage = refresh
 function J.OpenSection(key, fromTab)
 	local s = sections[key]
 	if not s then return false end
-	-- Clicking the tab that's already shown runs its onShow again (the Appearances tab reopens
+	-- Clicking the tab that's already shown runs its onShow again (the Transmog tab reopens
 	-- the transmog window that way).
 	if fromTab and frame:IsShown() and shownSection == s and s.onShow then pcall(s.onShow, s.panel) end
 	local changes = { section = key }
@@ -551,7 +551,7 @@ function J.OpenSection(key, fromTab)
 		changes.raids = key == "raids"
 		if fromTab or J.view.raids ~= changes.raids then changes.page = "home" end
 	end
-	-- The page first: shown on the last one, that tab would open too (Appearances has its window
+	-- The page first: shown on the last one, that tab would open too (Transmog has its window
 	-- opened by the server, which then came up by itself).
 	J.Show(changes)
 	if not frame:IsShown() then
