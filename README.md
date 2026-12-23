@@ -1,10 +1,10 @@
-# Journal 2.16.0
+# Journal 2.16.1
 
 <div align="center">
 
 ![Interface Version](https://img.shields.io/badge/Interface-30300-blue)
 ![WoW Version](https://img.shields.io/badge/WoW-3.3.5a-orange)
-[![Version](https://img.shields.io/badge/Version-2.16.0-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
+[![Version](https://img.shields.io/badge/Version-2.16.1-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
@@ -41,7 +41,7 @@ An [AzerothCore](https://www.azerothcore.org/) (WotLK 3.3.5a) module and addon t
     items that are upgrades on your list.
 
 Open it with **Shift-J**, the minimap button, `/journal`, `/quests`, `/directory`, `/lore`, `/mounts`,
-`/pets` or `/toys`. With DragonUI, its Pets & Mounts micro button (and its key binding) opens the
+`/pets` or `/toys`. Right-clicking the Dungeon Finder's micro button opens the Dungeons tab. With DragonUI, its Pets & Mounts micro button (and its key binding) opens the
 journal's Mounts or Pets tab instead of DragonUI's own window.
 
 Everything comes from your realm's own data, so custom loot, custom mounts and pets,
@@ -115,7 +115,7 @@ server module, the world map also shows the bosses, rares, chests and quest give
 rares come last. On the right, the difficulty menu and four tabs:
 - **Overview**: with no boss picked, the instance's difficulties with your lockout on each, what
   it takes to enter, the entrance (with a map flag), wings and a summary of its quests. "To enter"
-  lists everything the realm checks at the door: the level, items, quests and achievements of
+  lists everything the realm checks at the door: the progression stage, level, items, quests and achievements of
   `dungeon_access_requirements`, what mod-individual-progression checks in its own code (the
   Drakefire Amulet for Onyxia, the Argent Dawn attunement for 40 player Naxxramas) and, as optional
   shortcuts, the Orb of Command into Blackwing Lair and Lothos Riftwaker into Molten Core. Each says

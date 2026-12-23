@@ -231,6 +231,10 @@ INVTYPE_CHEST, INVTYPE_HEAD, INVTYPE_WEAPON = "Chest", "Head", "One-Hand"
 LOCALIZED_CLASS_NAMES_MALE = { WARRIOR = "Warrior", MAGE = "Mage" }
 RAID_CLASS_COLORS = { WARRIOR = { r = 0.78, g = 0.61, b = 0.43 }, MAGE = { r = 0.41, g = 0.8, b = 0.94 } }
 UIParent = newObject("Frame", "UIParent")
+newObject("Button", "LFDMicroButton")
+newObject("Frame", "LFDParentFrame"):Hide()
+function MouseIsOver() return true end
+function HideUIPanel(f) f:Hide() end
 WorldFrame = newObject("Frame", "WorldFrame")
 Minimap = newObject("Frame", "Minimap")
 GameTooltip = newObject("GameTooltip", "GameTooltip")
@@ -866,7 +870,7 @@ step("Naxxramas: 40 player tab under classic", function ()
 	J.OpenInstance(159, { variant = 101 })
 	tick(0.5)
 	assert(J.view.tier == 0 and J.view.variant == 101, "40 player tab not picked")
-	assert(textShown("locked: progression stage 6"), "40 player lock missing")
+	assert(textShown("^Progression stage 6 %(you: "), "40 player lock missing")
 	local menu = buttonShown("40 Player")
 	assert(menu, "difficulty menu doesn't show the 40 player tab")
 	menu.__scripts.OnClick(menu)
@@ -1599,7 +1603,7 @@ step("Show Map on an instance's page", function ()
 	WorldMapFrame:Hide()
 	function WorldMapFrame:GetFrameStrata() return strata end
 	function JournalFrame:SetFrameStrata(s) shownAt = s end
-	function ShowUIPanel(f) f:Show() ; area = 1 end
+	function ShowUIPanel(f) JournalFrame:Hide() ; f:Show() ; area = 1 end -- the client closes other windows
 	function SetMapByID(id) if has[id] then area = id end end
 	function GetCurrentMapAreaID() return area + 1 end
 	function SetMapToCurrentZone() area = 1 end
@@ -1615,6 +1619,7 @@ step("Show Map on an instance's page", function ()
 	combat = false
 	assert(J.ShowDungeonMap(43) and area == 749, "Wailing Caverns not shown: " .. area)
 	assert(shownAt == "MEDIUM", "the journal still covers the map")
+	assert(JournalFrame:IsShown(), "the journal closed when the map opened")
 	combat = true
 	has[761] = true
 	assert(J.ShowDungeonMap(47) and area == 761, "an open map not turned in combat")
@@ -1666,6 +1671,23 @@ step("Show Map on an instance's page", function ()
 	assert(not J.HasDungeonMap(48) and not J.HasDungeonMap(70), "a map without its pictures not given up")
 	assert(textShown("^Difficulty$") and textShown("^Entrance$"), "the page without a map lacks its facts")
 	J.MapTile = realTile
+end)
+
+step("right-click on the Dungeon Finder's micro button", function ()
+	local up = LFDMicroButton.__scripts.OnMouseUp
+	J.OpenSection("mounts")
+	up(LFDMicroButton, "LeftButton")
+	tick(0.1)
+	assert(J.view.section == "mounts", "a left-click opened the Dungeons tab")
+	up(LFDMicroButton, "RightButton")
+	LFDParentFrame:Show() -- a client that counts it as a click on the button
+	JournalFrame:Hide()
+	tick(0.1)
+	assert(JournalFrame:IsShown() and J.view.section == "dungeons" and not LFDParentFrame:IsShown(), "didn't open the Dungeons tab alone")
+	up(LFDMicroButton, "RightButton")
+	tick(0.1)
+	assert(not JournalFrame:IsShown(), "a second right-click didn't close it")
+	J.OpenSection("dungeons")
 end)
 
 step("another addon's tab", function ()

@@ -200,7 +200,10 @@ function J.ShowDungeonMap(map, floor)
 			return false
 		end
 		-- Before the page is turned: opening it goes to the zone you're in.
+		local open = J.frame:IsShown()
 		ShowUIPanel(WorldMapFrame)
+		-- The client closes other windows for it. The journal stays, behind it.
+		if open and not J.frame:IsShown() then J.frame:Show() end
 	end
 	SetMapByID(area)
 	if (GetCurrentMapAreaID() or 0) - 1 ~= area then
