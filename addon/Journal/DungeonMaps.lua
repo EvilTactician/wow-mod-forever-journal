@@ -174,19 +174,20 @@ function J.WingFloor(wing)
 	return WING_FLOORS[wing.lfgId]
 end
 
--- The journal's window sits above the world map's small window, and would cover it.
+-- The journal's window sits above the world map's small window, and would cover it. A strata below the
+-- map's, not at the bottom of the same one: the journal's border has a level above the map's picture.
 local STRATA = J.frame:GetFrameStrata()
-local BELOW = { BACKGROUND = true, LOW = true, MEDIUM = true, HIGH = true }
+local BELOW = { LOW = "BACKGROUND", MEDIUM = "LOW", HIGH = "MEDIUM" }
 local hooked = false
 local function stepBehindMap()
 	-- The full screen map is above it already.
-	if not BELOW[WorldMapFrame:GetFrameStrata()] then return end
+	local below = BELOW[WorldMapFrame:GetFrameStrata()]
+	if not below then return end
 	if not hooked then
 		hooked = true
 		WorldMapFrame:HookScript("OnHide", function () J.frame:SetFrameStrata(STRATA) end)
 	end
-	J.frame:SetFrameStrata(WorldMapFrame:GetFrameStrata())
-	J.frame:Lower()
+	J.frame:SetFrameStrata(below)
 end
 
 -- floor: the one to open, the first when left out. Returns whether the map is on screen.

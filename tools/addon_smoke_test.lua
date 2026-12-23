@@ -1621,14 +1621,14 @@ step("Show Map on an instance's page", function ()
 	assert(not J.ShowDungeonMap(43) and not WorldMapFrame:IsShown(), "opened the world map in combat")
 	combat = false
 	assert(J.ShowDungeonMap(43) and area == 749, "Wailing Caverns not shown: " .. area)
-	assert(shownAt == "MEDIUM", "the journal still covers the map")
+	assert(shownAt == "LOW", "the journal isn't a strata below the map")
 	assert(JournalFrame:IsShown(), "the journal closed when the map opened")
 	combat = true
 	has[761] = true
 	assert(J.ShowDungeonMap(47) and area == 761, "an open map not turned in combat")
 	combat = false
 	WorldMapFrame:Hide()
-	assert(shownAt ~= "MEDIUM", "the journal not back in its place")
+	assert(shownAt == JournalFrame:GetFrameStrata(), "the journal not back in its place")
 	assert(not J.ShowDungeonMap(48) and area == 1 and not J.HasDungeonMap(48), "a missing map not given up")
 	WorldMapFrame:Hide()
 	InCombatLockdown = realCombat
