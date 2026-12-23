@@ -248,17 +248,11 @@ local function difficulties(ctx, st)
 	local inst = ctx.inst
 	-- The tab's name says its size ("20 Player"); the level it lets you in at is under "To enter".
 	heading("Difficulty")
-	local variants = J.VariantsFor(inst, J.view.tier)
-	-- What a locked one asks is under "To enter"; it is marked here only where they differ.
-	local differ = false
-	for _, v in ipairs(variants) do
-		differ = differ or J.IsLocked(v) ~= J.IsLocked(variants[1])
-	end
-	for _, v in ipairs(variants) do
+	for _, v in ipairs(J.VariantsFor(inst, J.view.tier)) do
 		local line = v.label
 		local vs = st and st.variants[v.id]
 		if J.IsLocked(v) then
-			if differ then line = line .. "  |cffff5555locked|r" end
+			line = line .. " |cffff5555(locked)|r" -- what it asks is under "To enter"
 		elseif vs and vs.saved then
 			local killed, total = 0, 0
 			for _, b in ipairs(ctx.bosses or {}) do
@@ -281,7 +275,10 @@ local function toEnter(ctx, st)
 	local locked = J.IsLocked(variant)
 	if locked or reqs and #reqs > 0 then
 		heading("To enter")
-		if locked then check(false, "Progression stage " .. variant.reqState .. " (you: " .. (J.state or 0) .. ")") end
+		if locked then
+			check(false, "Progression stage " .. variant.reqState)
+			text("You are at stage " .. (J.state or 0), GameFontHighlightSmall, GREY, 22, 4)
+		end
 		for _, r in ipairs(reqs or {}) do requirement(r) end
 	end
 end

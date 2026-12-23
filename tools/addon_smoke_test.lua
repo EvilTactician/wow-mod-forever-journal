@@ -232,6 +232,9 @@ LOCALIZED_CLASS_NAMES_MALE = { WARRIOR = "Warrior", MAGE = "Mage" }
 RAID_CLASS_COLORS = { WARRIOR = { r = 0.78, g = 0.61, b = 0.43 }, MAGE = { r = 0.41, g = 0.8, b = 0.94 } }
 UIParent = newObject("Frame", "UIParent")
 newObject("Button", "LFDMicroButton")
+newObject("Button", "CharacterMicroButton")
+newObject("Button", "CollectionsMicroButton")
+newObject("Frame", "CharacterFrame"):Hide()
 newObject("Frame", "LFDParentFrame"):Hide()
 function MouseIsOver() return true end
 function HideUIPanel(f) f:Hide() end
@@ -870,7 +873,7 @@ step("Naxxramas: 40 player tab under classic", function ()
 	J.OpenInstance(159, { variant = 101 })
 	tick(0.5)
 	assert(J.view.tier == 0 and J.view.variant == 101, "40 player tab not picked")
-	assert(textShown("^Progression stage 6 %(you: "), "40 player lock missing")
+	assert(textShown("%(locked%)") and textShown("^Progression stage 6$") and textShown("^You are at stage "), "40 player lock missing")
 	local menu = buttonShown("40 Player")
 	assert(menu, "difficulty menu doesn't show the 40 player tab")
 	menu.__scripts.OnClick(menu)
@@ -1687,6 +1690,38 @@ step("right-click on the Dungeon Finder's micro button", function ()
 	up(LFDMicroButton, "RightButton")
 	tick(0.1)
 	assert(not JournalFrame:IsShown(), "a second right-click didn't close it")
+
+	-- Pets & Mounts: left for the pets, right for the mounts
+	local pets = CollectionsMicroButton.__scripts
+	local function click() pets.PreClick() ; ToggleCollectionsJournal() ; pets.PostClick() end
+	pets.OnMouseUp(CollectionsMicroButton, "RightButton")
+	tick(0.1)
+	assert(J.view.section == "mounts", "a right-click didn't open the mounts")
+	click()
+	assert(JournalFrame:IsShown() and J.view.section == "pets", "a left-click didn't open the pets")
+	click()
+	assert(not JournalFrame:IsShown(), "a second left-click didn't close them")
+
+	-- the character's, only with an Appearances tab; and the last tab isn't shown on the way to another
+	local character = CharacterMicroButton.__scripts
+	character.OnMouseUp(CharacterMicroButton, "RightButton")
+	tick(0.1)
+	assert(not JournalFrame:IsShown(), "opened without an Appearances tab")
+	local shown = 0
+	Journal.RegisterTab({ key = "appearances", name = "Appearances", onShow = function () shown = shown + 1 end })
+	character.OnMouseUp(CharacterMicroButton, "RightButton")
+	tick(0.1)
+	assert(JournalFrame:IsShown() and J.view.section == "appearances" and shown == 1, "the Appearances tab didn't open")
+	JournalFrame:Hide()
+	up(LFDMicroButton, "RightButton")
+	tick(0.1)
+	assert(J.view.section == "dungeons" and shown == 1, "the last tab was shown before the Dungeons tab")
+	JournalFrame:Hide()
+	J.OpenSection("appearances")
+	JournalFrame:Hide()
+	J.OpenInstance(18)
+	tick(0.5)
+	assert(J.view.page == "instance" and shown == 2, "the last tab was shown before the instance")
 	J.OpenSection("dungeons")
 end)
 
