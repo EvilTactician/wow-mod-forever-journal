@@ -1606,7 +1606,9 @@ step("Show Map on an instance's page", function ()
 	local realCombat = InCombatLockdown
 	function InCombatLockdown() return combat end
 
-	has[749] = true
+	local level
+	function SetDungeonMapLevel(floor) level = floor end
+	has[749], has[762] = true, true
 	assert(J.HasDungeonMap(43) and not J.HasDungeonMap(1), "wrong maps")
 	combat = true
 	assert(not J.ShowDungeonMap(43) and not WorldMapFrame:IsShown(), "opened the world map in combat")
@@ -1622,6 +1624,48 @@ step("Show Map on an instance's page", function ()
 	assert(not J.ShowDungeonMap(48) and area == 1 and not J.HasDungeonMap(48), "a missing map not given up")
 	WorldMapFrame:Hide()
 	InCombatLockdown = realCombat
+
+	-- the map on the page: floors by arrow, list and wing, and the world map opened on the one shown
+	local function map() -- the picture's button: the one with "Click to open the map" on it
+		for _, o in ipairs(findAll(function (o) return o.SetFloor and rawget(o, "id") end)) do
+			if o:IsVisible() then return o end
+		end
+	end
+	J.OpenInstance(18)
+	tick(1)
+	local view = map()
+	assert(view and view.id == 189 and view.floor == 1, "Scarlet Monastery's page has no map")
+	assert(textShown("Graveyard.*1 of 4"), "the floor isn't named")
+	local card
+	for _, o in ipairs(findAll(function (o) return rawget(o, "floor") == 2 and rawget(o, "best") end)) do card = o end
+	assert(card and card:IsVisible(), "no card for the Library")
+	card.__scripts.OnClick(card)
+	assert(view.floor == 2 and textShown("Library.*2 of 4"), "the Library's card didn't turn the map")
+	assert(J.ShowDungeonMap(view.id, view.floor) and area == 762 and level == 2, "the world map not on the Library")
+	WorldMapFrame:Hide()
+	local menu
+	local realMenu = EasyMenu
+	function EasyMenu(items) menu = items end
+	J.ToggleMenu({}, function () return { { text = "x" } } end)
+	assert(menu and menu[1].text == "x", "menu not opened")
+	EasyMenu = realMenu
+
+	-- every map: pictures for each floor, and a name where there are several
+	assert(J.MapTile(603, 1, 12) == "Interface\\WorldMap\\Ulduar\\Ulduar12" and J.MapTile(603, 2, 1):find("Ulduar1_1$"),
+		"the land around isn't Ulduar's first floor")
+	assert(J.MapFloors(532) == 17 and J.MapFloorName(532, 6) == "Master's Terrace" and not J.MapFloorName(43, 1), "floor names")
+
+	-- without the pictures the page is as it was
+	assert(not J.ShowDungeonMap(36)) -- the client turns out to lack it
+	WorldMapFrame:Hide()
+	J.OpenInstance(6)
+	tick(1)
+	assert(not J.HasDungeonMap(36) and not map(), "a map shown that the client lacks")
+	local realTile = J.MapTile
+	function J.MapTile() return "MISSING" end
+	assert(not J.HasDungeonMap(48) and not J.HasDungeonMap(70), "a map without its pictures not given up")
+	assert(textShown("^Difficulty$") and textShown("^Entrance$"), "the page without a map lacks its facts")
+	J.MapTile = realTile
 end)
 
 step("another addon's tab", function ()
