@@ -55,6 +55,14 @@ header.lock:SetTexture("Interface\\LFGFrame\\UI-LFG-ICON-LOCK")
 header.lock:SetSize(26, 26)
 header.lock:SetPoint("TOPRIGHT", header, "TOPRIGHT", -6, -6)
 header:SetScript("OnClick", function () J.Show({ boss = false, tab = "overview" }) end)
+header.map = J.CreateButton(header, "Show Map", 84, 20)
+header.map:SetPoint("TOPLEFT", header, "TOPLEFT", 6, -6)
+header.map:SetScript("OnClick", function (self)
+	local inst = J.Instance(J.view.instance)
+	if not inst then return end
+	J.ShowDungeonMap(inst.map)
+	setShown(self, J.HasDungeonMap(inst.map))
+end)
 do
 	local edge = CreateFrame("Frame", nil, header)
 	edge:SetPoint("TOPLEFT", header, "TOPLEFT", -2, 2)
@@ -310,6 +318,7 @@ function page:Refresh()
 	header.sub:SetText(table.concat(parts, "  -  "))
 	local locked = J.IsLocked(variant)
 	setShown(header.lock, locked)
+	setShown(header.map, J.HasDungeonMap(inst.map))
 	header.art:SetDesaturated(locked)
 
 	-- Tabs: Abilities only with a boss picked.

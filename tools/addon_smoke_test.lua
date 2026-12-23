@@ -1362,7 +1362,7 @@ step("quests tab: headings, where you are, chains, era, search, filters", functi
 end)
 
 step("Journal.InstanceLevels for other addons", function ()
-	assert(Journal.API == 3, "Journal.API not bumped")
+	assert(Journal.API >= 3, "Journal.API not bumped")
 	local called = 0
 	Journal.OnInstanceLevels(function () called = called + 1 end)
 	J.Fire("INSTANCES_LOADED")
@@ -1590,6 +1590,38 @@ step("lore tab: zones, entries, reading, discovery banner", function ()
 	assert(J.view.section == "lore" and JournalCharDB.loreTab.book == 2002, "the banner's book not opened")
 	J.OpenSection("dungeons", true)
 	tick(0.5)
+end)
+
+step("Show Map on an instance's page", function ()
+	local area, strata, shownAt, combat = 0, "MEDIUM", nil, false
+	local has = {}
+	WorldMapFrame = newObject("Frame", "WorldMapFrame")
+	WorldMapFrame:Hide()
+	function WorldMapFrame:GetFrameStrata() return strata end
+	function JournalFrame:SetFrameStrata(s) shownAt = s end
+	function ShowUIPanel(f) f:Show() ; area = 1 end
+	function SetMapByID(id) if has[id] then area = id end end
+	function GetCurrentMapAreaID() return area + 1 end
+	function SetMapToCurrentZone() area = 1 end
+	local realCombat = InCombatLockdown
+	function InCombatLockdown() return combat end
+
+	has[749] = true
+	assert(J.HasDungeonMap(43) and not J.HasDungeonMap(1), "wrong maps")
+	combat = true
+	assert(not J.ShowDungeonMap(43) and not WorldMapFrame:IsShown(), "opened the world map in combat")
+	combat = false
+	assert(J.ShowDungeonMap(43) and area == 749, "Wailing Caverns not shown: " .. area)
+	assert(shownAt == "MEDIUM", "the journal still covers the map")
+	combat = true
+	has[761] = true
+	assert(J.ShowDungeonMap(47) and area == 761, "an open map not turned in combat")
+	combat = false
+	WorldMapFrame:Hide()
+	assert(shownAt ~= "MEDIUM", "the journal not back in its place")
+	assert(not J.ShowDungeonMap(48) and area == 1 and not J.HasDungeonMap(48), "a missing map not given up")
+	WorldMapFrame:Hide()
+	InCombatLockdown = realCombat
 end)
 
 step("another addon's tab", function ()

@@ -1,10 +1,10 @@
-# Journal 2.14.0
+# Journal 2.15.0
 
 <div align="center">
 
 ![Interface Version](https://img.shields.io/badge/Interface-30300-blue)
 ![WoW Version](https://img.shields.io/badge/WoW-3.3.5a-orange)
-[![Version](https://img.shields.io/badge/Version-2.14.0-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
+[![Version](https://img.shields.io/badge/Version-2.15.0-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
@@ -105,7 +105,11 @@ separately ("best ~32-40" across Scarlet Monastery's). A raid is for its expansi
 70 or 80 (the Dungeon Finder's ranges run to 83); no level goes past 80. Dungeons are listed by best level; raids by
 the progression stage they need, then in the order they're usually done.
 
-**An instance**: its art, levels and group size over the boss list (the entrance zone is on its Overview). Multi-wing dungeons
+**An instance**: its art, levels and group size over the boss list (the entrance zone is on its Overview).
+**Show Map** opens the instance's own map on the world map, from anywhere. Classic and Burning Crusade
+dungeons need a client with [Trimitor's map patch](https://github.com/Trimitor/WDM-patch), such as
+Project Reforged. With the [QuestMap addon](https://github.com/EvilTactician/wow-mod-quest-map) and its
+server module, that map also shows the bosses, rares, chests and quest givers. Multi-wing dungeons
 (Scarlet Monastery, Dire Maul, Maraudon, Stratholme, Blackrock Depths) are split into their wings;
 rares come last. On the right, the difficulty menu and four tabs:
 - **Overview**: with no boss picked, the instance's difficulties with your lockout on each, what
