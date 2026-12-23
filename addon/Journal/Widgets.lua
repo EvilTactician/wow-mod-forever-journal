@@ -329,6 +329,16 @@ end
 -- items() returns the EasyMenu entries when it opens.
 local menuFrame = CreateFrame("Frame", "JournalMenu", UIParent, "UIDropDownMenuTemplate")
 
+-- Opens the menu under a button, or closes it when it is that button's already.
+function J.ToggleMenu(owner, items)
+	if DropDownList1 and DropDownList1:IsShown() and menuFrame.owner == owner then
+		CloseDropDownMenus()
+		return
+	end
+	menuFrame.owner = owner
+	EasyMenu(items(), menuFrame, owner, 0, 0, "MENU")
+end
+
 function J.CreateDropdown(parent, width, items)
 	local btn = J.CreateButton(parent, "", width or 120, 22)
 	local arrow = btn:CreateTexture(nil, "OVERLAY")
@@ -341,14 +351,7 @@ function J.CreateDropdown(parent, width, items)
 		fs:SetPoint("LEFT", btn, "LEFT", 8, 0)
 		fs:SetPoint("RIGHT", arrow, "LEFT", -2, 0)
 	end
-	btn:SetScript("OnClick", function (self)
-		if DropDownList1 and DropDownList1:IsShown() and menuFrame.owner == self then
-			CloseDropDownMenus()
-			return
-		end
-		menuFrame.owner = self
-		EasyMenu(items(), menuFrame, self, 0, 0, "MENU")
-	end)
+	btn:SetScript("OnClick", function (self) J.ToggleMenu(self, items) end)
 	return btn
 end
 

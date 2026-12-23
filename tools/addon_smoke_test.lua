@@ -231,6 +231,13 @@ INVTYPE_CHEST, INVTYPE_HEAD, INVTYPE_WEAPON = "Chest", "Head", "One-Hand"
 LOCALIZED_CLASS_NAMES_MALE = { WARRIOR = "Warrior", MAGE = "Mage" }
 RAID_CLASS_COLORS = { WARRIOR = { r = 0.78, g = 0.61, b = 0.43 }, MAGE = { r = 0.41, g = 0.8, b = 0.94 } }
 UIParent = newObject("Frame", "UIParent")
+newObject("Button", "LFDMicroButton")
+newObject("Button", "CharacterMicroButton")
+newObject("Button", "CollectionsMicroButton")
+newObject("Frame", "CharacterFrame"):Hide()
+newObject("Frame", "LFDParentFrame"):Hide()
+function MouseIsOver() return true end
+function HideUIPanel(f) f:Hide() end
 WorldFrame = newObject("Frame", "WorldFrame")
 Minimap = newObject("Frame", "Minimap")
 GameTooltip = newObject("GameTooltip", "GameTooltip")
@@ -866,7 +873,7 @@ step("Naxxramas: 40 player tab under classic", function ()
 	J.OpenInstance(159, { variant = 101 })
 	tick(0.5)
 	assert(J.view.tier == 0 and J.view.variant == 101, "40 player tab not picked")
-	assert(textShown("locked: progression stage 6"), "40 player lock missing")
+	assert(textShown("%(locked%)") and textShown("^Progression stage 6$") and textShown("^You are at stage "), "40 player lock missing")
 	local menu = buttonShown("40 Player")
 	assert(menu, "difficulty menu doesn't show the 40 player tab")
 	menu.__scripts.OnClick(menu)
@@ -1599,20 +1606,23 @@ step("Show Map on an instance's page", function ()
 	WorldMapFrame:Hide()
 	function WorldMapFrame:GetFrameStrata() return strata end
 	function JournalFrame:SetFrameStrata(s) shownAt = s end
-	function ShowUIPanel(f) f:Show() ; area = 1 end
+	function ShowUIPanel(f) JournalFrame:Hide() ; f:Show() ; area = 1 end -- the client closes other windows
 	function SetMapByID(id) if has[id] then area = id end end
 	function GetCurrentMapAreaID() return area + 1 end
 	function SetMapToCurrentZone() area = 1 end
 	local realCombat = InCombatLockdown
 	function InCombatLockdown() return combat end
 
-	has[749] = true
+	local level
+	function SetDungeonMapLevel(floor) level = floor end
+	has[749], has[762] = true, true
 	assert(J.HasDungeonMap(43) and not J.HasDungeonMap(1), "wrong maps")
 	combat = true
 	assert(not J.ShowDungeonMap(43) and not WorldMapFrame:IsShown(), "opened the world map in combat")
 	combat = false
 	assert(J.ShowDungeonMap(43) and area == 749, "Wailing Caverns not shown: " .. area)
 	assert(shownAt == "MEDIUM", "the journal still covers the map")
+	assert(JournalFrame:IsShown(), "the journal closed when the map opened")
 	combat = true
 	has[761] = true
 	assert(J.ShowDungeonMap(47) and area == 761, "an open map not turned in combat")
@@ -1622,6 +1632,114 @@ step("Show Map on an instance's page", function ()
 	assert(not J.ShowDungeonMap(48) and area == 1 and not J.HasDungeonMap(48), "a missing map not given up")
 	WorldMapFrame:Hide()
 	InCombatLockdown = realCombat
+
+	-- the map on the page: floors by arrow, list and wing, and the world map opened on the one shown
+	local function map() -- the picture's button: the one with "Click to open the map" on it
+		for _, o in ipairs(findAll(function (o) return o.SetFloor and rawget(o, "id") end)) do
+			if o:IsVisible() then return o end
+		end
+	end
+	J.OpenInstance(18)
+	tick(1)
+	local view = map()
+	assert(view and view.id == 189 and view.floor == 1, "Scarlet Monastery's page has no map")
+	assert(textShown("Graveyard.*1 of 4"), "the floor isn't named")
+	local card
+	for _, o in ipairs(findAll(function (o) return rawget(o, "floor") == 2 and rawget(o, "best") end)) do card = o end
+	assert(card and card:IsVisible(), "no card for the Library")
+	card.__scripts.OnClick(card)
+	assert(view.floor == 2 and textShown("Library.*2 of 4"), "the Library's card didn't turn the map")
+	assert(J.ShowDungeonMap(view.id, view.floor) and area == 762 and level == 2, "the world map not on the Library")
+	WorldMapFrame:Hide()
+	local menu
+	local realMenu = EasyMenu
+	function EasyMenu(items) menu = items end
+	J.ToggleMenu({}, function () return { { text = "x" } } end)
+	assert(menu and menu[1].text == "x", "menu not opened")
+	EasyMenu = realMenu
+
+	-- every map: pictures for each floor, and a name where there are several
+	assert(J.MapTile(603, 1, 12) == "Interface\\WorldMap\\Ulduar\\Ulduar12" and J.MapTile(603, 2, 1):find("Ulduar1_1$"),
+		"the land around isn't Ulduar's first floor")
+	assert(J.MapFloors(532) == 17 and J.MapFloorName(532, 6) == "Master's Terrace" and not J.MapFloorName(43, 1), "floor names")
+
+	-- without the pictures the page is as it was
+	assert(not J.ShowDungeonMap(36)) -- the client turns out to lack it
+	WorldMapFrame:Hide()
+	J.OpenInstance(6)
+	tick(1)
+	assert(not J.HasDungeonMap(36) and not map(), "a map shown that the client lacks")
+	local realTile = J.MapTile
+	function J.MapTile() return "MISSING" end
+	assert(not J.HasDungeonMap(48) and not J.HasDungeonMap(70), "a map without its pictures not given up")
+	assert(textShown("^Difficulty$") and textShown("^Entrance$"), "the page without a map lacks its facts")
+	J.MapTile = realTile
+end)
+
+step("right-click on the Dungeon Finder's micro button", function ()
+	local scripts = LFDMicroButton.__scripts
+	local function up(button, which) scripts.OnMouseDown(button, which) ; scripts.OnMouseUp(button, which) end
+	J.OpenSection("mounts")
+	up(LFDMicroButton, "LeftButton")
+	tick(0.1)
+	assert(J.view.section == "mounts", "a left-click opened the Dungeons tab")
+	up(LFDMicroButton, "RightButton")
+	LFDParentFrame:Show() -- a client that counts it as a click on the button
+	JournalFrame:Hide()
+	tick(0.1)
+	assert(JournalFrame:IsShown() and J.view.section == "dungeons" and not LFDParentFrame:IsShown(), "didn't open the Dungeons tab alone")
+	up(LFDMicroButton, "RightButton")
+	tick(0.1)
+	assert(not JournalFrame:IsShown(), "a second right-click didn't close it")
+
+	-- Pets & Mounts: left for the pets, right for the mounts
+	local pets = CollectionsMicroButton.__scripts
+	local function click() pets.PreClick() ; ToggleCollectionsJournal() ; pets.PostClick() end
+	pets.OnMouseDown(CollectionsMicroButton, "RightButton")
+	pets.OnMouseUp(CollectionsMicroButton, "RightButton")
+	tick(0.1)
+	assert(J.view.section == "mounts", "a right-click didn't open the mounts")
+	click()
+	assert(JournalFrame:IsShown() and J.view.section == "pets", "a left-click didn't open the pets")
+	click()
+	assert(not JournalFrame:IsShown(), "a second left-click didn't close them")
+	local lines, add, isShown = {}, GameTooltip.AddLine, GameTooltip.IsShown
+	function GameTooltip.AddLine(_, text) lines[#lines + 1] = text end
+	function GameTooltip.IsShown() return true end
+	pets.OnEnter(CollectionsMicroButton)
+	scripts.OnEnter(LFDMicroButton)
+	GameTooltip.AddLine, GameTooltip.IsShown = add, isShown
+	assert(table.concat(lines, "|") == "Left-click: pets|Right-click: mounts|Right-click: dungeon journal", table.concat(lines, "|"))
+
+	-- the character's, only with a Transmog tab; and the last tab isn't shown on the way to another
+	local character = CharacterMicroButton.__scripts
+	local function rightClickCharacter()
+		character.OnMouseDown(CharacterMicroButton, "RightButton")
+		-- the client's own handler toggles its window here, before the hook, and closes the journal for it
+		if CharacterFrame:IsShown() then CharacterFrame:Hide() else CharacterFrame:Show() ; JournalFrame:Hide() end
+		character.OnMouseUp(CharacterMicroButton, "RightButton")
+		tick(0.1)
+	end
+	rightClickCharacter()
+	CharacterFrame:Hide()
+	assert(not JournalFrame:IsShown(), "opened without a Transmog tab")
+	local shown = 0
+	Journal.RegisterTab({ key = "appearances", name = "Transmog", onShow = function () shown = shown + 1 end })
+	rightClickCharacter()
+	assert(JournalFrame:IsShown() and J.view.section == "appearances" and shown == 1, "the Transmog tab didn't open")
+	assert(not CharacterFrame:IsShown(), "the character window opened as well")
+	rightClickCharacter()
+	assert(not JournalFrame:IsShown() and not CharacterFrame:IsShown(), "a second right-click didn't close it")
+	up(LFDMicroButton, "RightButton")
+	tick(0.1)
+	assert(J.view.section == "dungeons" and shown == 1, "the last tab was shown before the Dungeons tab")
+	JournalFrame:Hide()
+	J.OpenSection("appearances")
+	JournalFrame:Hide()
+	J.OpenInstance(18)
+	tick(0.5)
+	assert(J.view.page == "instance" and shown == 2, "the last tab was shown before the instance")
+	J.OpenSection("dungeons")
 end)
 
 step("another addon's tab", function ()

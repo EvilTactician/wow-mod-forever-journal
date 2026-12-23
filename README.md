@@ -1,10 +1,10 @@
-# Journal 2.15.0
+# Journal 2.16.3
 
 <div align="center">
 
 ![Interface Version](https://img.shields.io/badge/Interface-30300-blue)
 ![WoW Version](https://img.shields.io/badge/WoW-3.3.5a-orange)
-[![Version](https://img.shields.io/badge/Version-2.15.0-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
+[![Version](https://img.shields.io/badge/Version-2.16.3-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
@@ -32,7 +32,7 @@ An [AzerothCore](https://www.azerothcore.org/) (WotLK 3.3.5a) module and addon t
   rare world drops.
 - Tabs from other addons: [mod-beast-collection](https://github.com/buildthehomelab/wow-mod-beast-collection)'s
   hunter **Beasts** field guide and [mod-transmog-plus](https://github.com/EvilTactician/wow-mod-transmog-plus)'s
-  **Appearances** show up here when they're installed.
+  **Transmog** show up here when they're installed.
 - Optional tabs from separate addons:
   - **Progression** ([JournalProgression](https://github.com/EvilTactician/JournalProgression)):
     your mod-individual-progression stage and what it takes to unlock the next.
@@ -41,8 +41,10 @@ An [AzerothCore](https://www.azerothcore.org/) (WotLK 3.3.5a) module and addon t
     items that are upgrades on your list.
 
 Open it with **Shift-J**, the minimap button, `/journal`, `/quests`, `/directory`, `/lore`, `/mounts`,
-`/pets` or `/toys`. With DragonUI, its Pets & Mounts micro button (and its key binding) opens the
-journal's Mounts or Pets tab instead of DragonUI's own window.
+`/pets` or `/toys`. Right-clicking the Dungeon Finder's micro button opens the Dungeons tab, and
+the character's the Transmog tab where there is one. With DragonUI, its Pets & Mounts micro button opens
+the journal's Pets tab instead of DragonUI's own window, and a right-click the Mounts tab; its key binding
+opens whichever of the two was shown last.
 
 Everything comes from your realm's own data, so custom loot, custom mounts and pets,
 mod-individual-progression's vanilla raids and other modules' changes show up as they are on your
@@ -106,15 +108,16 @@ separately ("best ~32-40" across Scarlet Monastery's). A raid is for its expansi
 the progression stage they need, then in the order they're usually done.
 
 **An instance**: its art, levels and group size over the boss list (the entrance zone is on its Overview).
-**Show Map** opens the instance's own map on the world map, from anywhere. Classic and Burning Crusade
-dungeons need a client with [Trimitor's map patch](https://github.com/Trimitor/WDM-patch), such as
+Its Overview shows the instance's own **map**: step through the floors with the arrows, pick one from the
+list under the floor's name, or click a wing to turn to it. Clicking the map opens it on the world map,
+from anywhere. Classic and Burning Crusade dungeons need a client with [Trimitor's map patch](https://github.com/Trimitor/WDM-patch), such as
 Project Reforged. With the [QuestMap addon](https://github.com/EvilTactician/wow-mod-quest-map) and its
-server module, that map also shows the bosses, rares, chests and quest givers. Multi-wing dungeons
+server module, the world map also shows the bosses, rares, chests and quest givers. Multi-wing dungeons
 (Scarlet Monastery, Dire Maul, Maraudon, Stratholme, Blackrock Depths) are split into their wings;
 rares come last. On the right, the difficulty menu and four tabs:
 - **Overview**: with no boss picked, the instance's difficulties with your lockout on each, what
   it takes to enter, the entrance (with a map flag), wings and a summary of its quests. "To enter"
-  lists everything the realm checks at the door: the level, items, quests and achievements of
+  lists everything the realm checks at the door: the progression stage, level, items, quests and achievements of
   `dungeon_access_requirements`, what mod-individual-progression checks in its own code (the
   Drakefire Amulet for Onyxia, the Argent Dawn attunement for 40 player Naxxramas) and, as optional
   shortcuts, the Orb of Command into Blackwing Lair and Lothos Riftwaker into Molten Core. Each says

@@ -1,5 +1,5 @@
--- The Overview tab. With no boss picked it describes the instance: difficulties with your
--- lockout on each, what it takes to get in, where the entrance is, your era lock and its quests.
+-- The Overview tab. With no boss picked it describes the instance: its map, difficulties with your
+-- lockout on each, what it takes to get in, where the entrance is, your era lock, wings and quests.
 -- With a boss picked it shows the boss's model (drag to turn it), level, health on the chosen
 -- difficulty, the creatures fought in the encounter, its enrage timer, what it gives besides its
 -- loot and whether you killed it this lockout.
@@ -28,13 +28,45 @@ end)
 local icons = J.CreatePool(function () return c:CreateTexture(nil, "OVERLAY") end)
 local buttons = J.CreatePool(function () return J.CreateButton(c, "", 160, 22) end)
 
-local y, width
+-- The wings, side by side under the map. One with a floor of its own turns the map to it.
+local CARD_HEIGHT, CARD_GAP = 54, 8
+local cards = J.CreatePool(function ()
+	local card = CreateFrame("Button", nil, c)
+	card:SetHeight(CARD_HEIGHT)
+	card:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+	card:SetBackdropColor(0.2, 0.14, 0.04, 0.9)
+	card.name = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	card.name:SetPoint("TOPLEFT", card, "TOPLEFT", 8, -6)
+	card.name:SetPoint("RIGHT", card, "RIGHT", -4, 0)
+	card.level = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	card.level:SetPoint("TOPLEFT", card.name, "BOTTOMLEFT", 0, -3)
+	card.best = card:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	card.best:SetPoint("TOPLEFT", card.level, "BOTTOMLEFT", 0, -2)
+	for _, fs in ipairs({ card.name, card.level, card.best }) do fs:SetJustifyH("LEFT") end
+	function card:Mark(over)
+		if over then self:SetBackdropBorderColor(1, 0.82, 0, 1) else self:SetBackdropBorderColor(0.49, 0.4, 0.13, 1) end
+	end
+	card:SetScript("OnEnter", function (self) if self.floor then self:Mark(true) end end)
+	card:SetScript("OnLeave", function (self) self:Mark(false) end)
+	return card
+end)
+
+local floorOf = {} -- instance id -> the floor its map was last on, this session
+local mapView = J.CreateMapView(c, function (floor)
+	if J.ctx and J.ctx.inst then floorOf[J.ctx.inst.id] = floor end
+end)
+mapView:Hide()
+
+-- Where the next line goes: its height, and the column's left edge and width.
+local y, left, width
 
 local function reset()
 	texts:Reset()
 	icons:Reset()
 	buttons:Reset()
-	y = 4
+	cards:Reset()
+	mapView:Hide()
+	y, left = 4, 0
 	width = math.max(200, scroll:GetWidth() - 8)
 end
 
@@ -42,7 +74,7 @@ local function text(str, font, color, indent, gap)
 	local fs = texts:Get()
 	fs:SetFontObject(font or GameFontHighlight)
 	fs:ClearAllPoints()
-	fs:SetPoint("TOPLEFT", c, "TOPLEFT", 4 + (indent or 0), -y)
+	fs:SetPoint("TOPLEFT", c, "TOPLEFT", 4 + left + (indent or 0), -y)
 	fs:SetWidth(width - (indent or 0))
 	fs:SetText(str)
 	if color then fs:SetTextColor(color[1], color[2], color[3]) else fs:SetTextColor(1, 1, 1) end
@@ -63,7 +95,7 @@ local function heading(str)
 		local rule = icons:Get()
 		rule:SetTexture(1, 0.82, 0, 0.35)
 		rule:ClearAllPoints()
-		rule:SetPoint("TOPLEFT", c, "TOPLEFT", 4, -y)
+		rule:SetPoint("TOPLEFT", c, "TOPLEFT", 4 + left, -y)
 		rule:SetSize(width, 1)
 	end
 	y = y + 6
@@ -77,7 +109,7 @@ local function check(ok, str, optional)
 		or optional and "Interface\\RaidFrame\\ReadyCheck-Waiting" or "Interface\\RaidFrame\\ReadyCheck-NotReady")
 	icon:SetSize(14, 14)
 	icon:ClearAllPoints()
-	icon:SetPoint("TOPLEFT", c, "TOPLEFT", 6, -y + 1)
+	icon:SetPoint("TOPLEFT", c, "TOPLEFT", 6 + left, -y + 1)
 	text(str, GameFontHighlight, ok and GREY or (not optional and RED) or nil, 22, 4)
 end
 
@@ -86,7 +118,7 @@ local function button(label, onClick, x)
 	b:SetText(label)
 	b:SetWidth(math.max(120, b:GetFontString():GetStringWidth() + 30))
 	b:ClearAllPoints()
-	b:SetPoint("TOPLEFT", c, "TOPLEFT", 4 + (x or 0), -y)
+	b:SetPoint("TOPLEFT", c, "TOPLEFT", 4 + left + (x or 0), -y)
 	b:SetScript("OnClick", onClick)
 	return b
 end
@@ -163,6 +195,11 @@ local function requirement(r)
 		local x = 18
 		for _, a in ipairs(actions) do
 			local b = button(a[1], a[2], x)
+			-- Under the one before where the column is too narrow for both.
+			if x > 18 and x + b:GetWidth() > width then
+				x, y = 18, y + 24
+				b:SetPoint("TOPLEFT", c, "TOPLEFT", 4 + left + x, -y)
+			end
 			x = x + b:GetWidth() + 6
 		end
 		y = y + 28
@@ -206,24 +243,16 @@ setModelShown(false)
 
 local serial = 0
 
-local function instanceOverview(ctx)
-	local inst, variant = ctx.inst, ctx.variant
-	local mine = serial
-
-	text(inst.name, GameFontNormalHuge, GOLD, 0, 2)
-	local minLevel, maxLevel, best = J.TierLevels(inst, J.view.tier)
-	text((inst.raid and "Raid" or "Dungeon") .. " for level " .. (minLevel == maxLevel and minLevel or (minLevel .. "-" .. maxLevel))
-		.. (best and (", best at level " .. best) or ""), GameFontHighlight, GREY)
-
-	local st = ctx.status and ctx.status.inst == inst.id and ctx.status.value or nil
-
+-- The facts, each a block of its own: down the page, or in the column beside the map.
+local function difficulties(ctx, st)
+	local inst = ctx.inst
 	-- The tab's name says its size ("20 Player"); the level it lets you in at is under "To enter".
 	heading("Difficulty")
 	for _, v in ipairs(J.VariantsFor(inst, J.view.tier)) do
 		local line = v.label
 		local vs = st and st.variants[v.id]
 		if J.IsLocked(v) then
-			line = line .. "  |cffff5555locked: progression stage " .. v.reqState .. " (you: " .. (J.state or 0) .. ")|r"
+			line = line .. " |cffff5555(locked)|r" -- what it asks is under "To enter"
 		elseif vs and vs.saved then
 			local killed, total = 0, 0
 			for _, b in ipairs(ctx.bosses or {}) do
@@ -238,19 +267,23 @@ local function instanceOverview(ctx)
 		end
 		text(line, GameFontHighlight, nil, 6, 4)
 	end
+end
 
+local function toEnter(ctx, st)
+	local variant = ctx.variant
 	local reqs = st and st.requirements[variant.id]
-	if reqs and #reqs > 0 then
+	local locked = J.IsLocked(variant)
+	if locked or reqs and #reqs > 0 then
 		heading("To enter")
-		for _, r in ipairs(reqs) do requirement(r) end
+		if locked then
+			check(false, "Progression stage " .. variant.reqState)
+			text("You are at stage " .. (J.state or 0), GameFontHighlightSmall, GREY, 22, 4)
+		end
+		for _, r in ipairs(reqs or {}) do requirement(r) end
 	end
+end
 
-	if J.IsLocked(variant) then
-		heading("Progression")
-		text("Your character hasn't reached this part of the game yet. It opens at progression stage "
-			.. variant.reqState .. "; you are at stage " .. (J.state or 0) .. ".", GameFontHighlight, RED)
-	end
-
+local function entrance(inst)
 	heading("Entrance")
 	if inst.zone ~= "" then
 		text(inst.zone, GameFontHighlight)
@@ -261,7 +294,9 @@ local function instanceOverview(ctx)
 	else
 		text("Unknown", GameFontHighlight, GREY)
 	end
+end
 
+local function wingLines(inst)
 	if #inst.wings > 0 then
 		heading("Wings")
 		for _, w in ipairs(inst.wings) do
@@ -269,7 +304,10 @@ local function instanceOverview(ctx)
 				.. ((w.targetLevel or 0) > 0 and (", best ~" .. w.targetLevel) or ""), GameFontHighlight, nil, 6, 4)
 		end
 	end
+end
 
+local function questSummary(inst)
+	local mine = serial
 	heading("Quests")
 	local questLine = text("Loading...", GameFontHighlight, GREY)
 	J.LoadQuests(inst, function (quests)
@@ -291,6 +329,87 @@ local function instanceOverview(ctx)
 	end)
 	button("See quests", function () J.Show({ tab = "quests" }) end)
 	y = y + 28
+end
+
+local function wingCards(inst)
+	local each = math.floor((width - CARD_GAP * (#inst.wings - 1)) / #inst.wings)
+	for i, w in ipairs(inst.wings) do
+		local card = cards:Get()
+		card.floor = J.WingFloor(w)
+		card:ClearAllPoints()
+		card:SetPoint("TOPLEFT", c, "TOPLEFT", 4 + left + (i - 1) * (each + CARD_GAP), -y)
+		card:SetWidth(each)
+		card:Mark(false)
+		card.name:SetText(w.name)
+		card.level:SetText("Level " .. (w.minLevel == w.maxLevel and w.minLevel or (w.minLevel .. "-" .. w.maxLevel)))
+		card.best:SetText((w.targetLevel or 0) > 0 and ("best ~" .. w.targetLevel) or "")
+		card:SetScript("OnClick", function (self)
+			if not self.floor then return end
+			mapView:SetFloor(self.floor)
+			floorOf[inst.id] = self.floor
+		end)
+	end
+	y = y + CARD_HEIGHT + 4
+end
+
+local COLUMN_GAP = 16
+
+local function instanceOverview(ctx)
+	local inst = ctx.inst
+	local hasMap = J.HasDungeonMap(inst.map)
+
+	local title = text(inst.name, GameFontNormalHuge, GOLD, 0, 2)
+	local under = y
+	local minLevel, maxLevel, best = J.TierLevels(inst, J.view.tier)
+	local sub = text((inst.raid and "Raid" or "Dungeon") .. " for level " .. (minLevel == maxLevel and minLevel or (minLevel .. "-" .. maxLevel))
+		.. (best and (", best at level " .. best) or ""), GameFontHighlight, GREY)
+
+	local st = ctx.status and ctx.status.inst == inst.id and ctx.status.value or nil
+
+	if not hasMap then
+		difficulties(ctx, st)
+		toEnter(ctx, st)
+		entrance(inst)
+		wingLines(inst)
+		questSummary(inst)
+		return
+	end
+
+	-- The levels go beside the name where they fit, to leave the map its room.
+	local titleWidth, subWidth = title:GetStringWidth(), sub:GetStringWidth()
+	if titleWidth + 10 + subWidth <= width then
+		sub:ClearAllPoints()
+		sub:SetPoint("BOTTOMLEFT", c, "TOPLEFT", 4 + titleWidth + 10, -(under - 4))
+		sub:SetWidth(subWidth + 4)
+		y = under + 6
+	end
+
+	local full, top = width, y
+	local mapWidth = math.floor(full * 0.64)
+	local floor = floorOf[inst.id] or inst.wings[1] and J.WingFloor(inst.wings[1]) or 1
+	mapView:ClearAllPoints()
+	mapView:SetPoint("TOPLEFT", c, "TOPLEFT", 6, -(top + 2))
+	mapView:Show()
+	local bottom = top + 2 + mapView:SetMap(inst.map, inst.name, floor, mapWidth - 4)
+
+	left, width = mapWidth + COLUMN_GAP, full - mapWidth - COLUMN_GAP
+	y = top - 6 -- the first heading level with the map's top
+	difficulties(ctx, st)
+	toEnter(ctx, st)
+	entrance(inst)
+	local column = y
+
+	-- With wings, their row and the quests go under both; without, the quests under the map alone.
+	left = 0
+	if #inst.wings > 0 then
+		width, y = full, math.max(bottom, column) + 10
+		wingCards(inst)
+		questSummary(inst)
+	else
+		width, y = mapWidth, bottom + 2
+		questSummary(inst)
+		width, y = full, math.max(y, column)
+	end
 end
 
 -----------------------------------------
@@ -377,9 +496,10 @@ function pane:Refresh(ctx)
 	setModelShown(ctx.boss and ctx.boss.display and ctx.boss.display > 0 and true or false)
 	reset()
 	if not ctx.boss then pane.unit = nil end
-	if pane.lastBoss ~= (ctx.boss and ctx.boss.key) then
+	local shown = ctx.inst.id .. ":" .. (ctx.boss and ctx.boss.key or "")
+	if pane.lastShown ~= shown then
 		pane.unit = nil
-		pane.lastBoss = ctx.boss and ctx.boss.key
+		pane.lastShown = shown
 		scroll:ScrollToTop()
 	end
 	if ctx.boss then bossOverview(ctx) else instanceOverview(ctx) end

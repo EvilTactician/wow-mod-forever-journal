@@ -543,7 +543,7 @@ J.RefreshPage = refresh
 function J.OpenSection(key, fromTab)
 	local s = sections[key]
 	if not s then return false end
-	-- Clicking the tab that's already shown runs its onShow again (the Appearances tab reopens
+	-- Clicking the tab that's already shown runs its onShow again (the Transmog tab reopens
 	-- the transmog window that way).
 	if fromTab and frame:IsShown() and shownSection == s and s.onShow then pcall(s.onShow, s.panel) end
 	local changes = { section = key }
@@ -551,11 +551,13 @@ function J.OpenSection(key, fromTab)
 		changes.raids = key == "raids"
 		if fromTab or J.view.raids ~= changes.raids then changes.page = "home" end
 	end
+	-- The page first: shown on the last one, that tab would open too (Transmog has its window
+	-- opened by the server, which then came up by itself).
+	J.Show(changes)
 	if not frame:IsShown() then
 		placeFrame()
 		frame:Show()
 	end
-	J.Show(changes)
 	return true
 end
 
@@ -622,11 +624,11 @@ function J.OpenInstance(id, extra)
 			end
 		end
 		if extra then for k, val in pairs(extra) do changes[k] = val end end
+		J.Show(changes)
 		if not frame:IsShown() then
 			placeFrame()
 			frame:Show()
 		end
-		J.Show(changes)
 	end)
 end
 
@@ -652,18 +654,22 @@ function J.Toggle()
 	if frame:IsShown() then frame:Hide() else J.Open() end
 end
 
+function J.HasSection(key)
+	return sections[key] ~= nil
+end
+
 -- Opens on a section, or closes the journal when it's already showing it (/mounts twice).
 function J.ToggleSection(key)
 	if frame:IsShown() and J.view.section == key then frame:Hide() return end
 	J.OpenSection(key)
 end
 
--- DragonUI's Pets & Mounts micro button, key binding and slash command call this retail global
+-- DragonUI's Pets & Mounts micro button (a click on it asks for the pets: MicroMenu.lua), key binding and slash command call this retail global
 -- when it exists instead of opening DragonUI's own window. Retail's tab numbers: 1 mounts, 2 pets.
 -- Without one it opens on whichever of the two was shown last.
 if not ToggleCollectionsJournal then
 	function ToggleCollectionsJournal(tab)
-		local key = (tab == 1 and "mounts") or (tab == 2 and "pets") or nil
+		local key = (tab == 1 and "mounts") or (tab == 2 and "pets") or J.clickedSection
 		if not key then
 			if frame:IsShown() and (J.view.section == "mounts" or J.view.section == "pets") then
 				frame:Hide()
