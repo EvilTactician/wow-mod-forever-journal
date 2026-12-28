@@ -56,6 +56,17 @@ This module used to be **mod-forever-dungeon-journal** with the **DungeonJournal
 Directory replaces [mod-npc-finder](https://github.com/buildthehomelab/wow-mod-npc-finder); see
 [Upgrading from mod-npc-finder](#upgrading-from-mod-npc-finder).
 
+## Screenshots
+
+<img width="1426" height="977" alt="A dungeon's quests: what to do before you go" src="screenshots/quests-before.png" />
+<details>
+<summary>Click for more screenshots</summary>
+  <img width="1422" height="969" alt="What to do inside, with the bosses you need" src="screenshots/quests-inside.png" />
+  <img width="1424" height="984" alt="An opened quest with its whole chain" src="screenshots/quests-chain.png" />
+  <img width="1424" height="978" alt="Quest lines that take another run" src="screenshots/quests-another-run.png" />
+
+</details>
+
 ## Patch Notes: Journal
 
 Category: Interface
@@ -88,6 +99,9 @@ Category: Interface
   it's out (and "Rare" for a rare one's stronger aura), the names you give your companions (with
   **Rename** and **Reset name**, and `.petname` followed live), and the companions it drops from
   any creature as a very rare world drop you can set as a goal.
+- **2.16.8, a dungeon's or raid's quests step by step:** what to do before you go, inside, when you
+  hand in and on another run, with trade-ins apart. Bosses your quests need have a gold skull, and
+  opening a quest shows its whole chain.
 
 ## What players get
 
