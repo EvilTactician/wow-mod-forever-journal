@@ -409,6 +409,8 @@ end
 local counts = {}
 local sent = {}
 local echoOnly = false -- a realm without the module: the whisper to yourself just comes back
+local helloFlags = 7679 -- without the quest steps (16384): the plain list; a step further down turns them on
+local questLog, bags, stepStates = {}, {}, "166,0;167,5;L,167,166,1,0,0,18;214,1;215,0;300,4;373,0;400,0;401,5;500,0;501,0"
 local emptyLibrary = false -- the J answer: no books read yet
 local function serve(msg)
 	if echoOnly then
@@ -423,7 +425,7 @@ local function serve(msg)
 	print("  -> " .. msg)
 	if cmd == "HELLO" then
 		assert(args[4] == "1", "HELLO without the addon's features: " .. msg)
-		reply("HELLO:" .. req .. ":2:7679:4242:3")
+		reply("HELLO:" .. req .. ":2:" .. helloFlags .. ":4242:3")
 	elseif cmd == "D" then
 		list("D", req, "3", {
 			"I,6,36,0,0,15,25,19,6,Deadmines,Westfall",
@@ -478,6 +480,31 @@ local function serve(msg)
 			"Q,214,3,20,15,0,0,0,C,235,Red Silk Bandanas,Scout Riell,Westfall",
 			"R,214,5191*1,-",
 		})
+	elseif cmd == "QS" then
+		-- Before and after (166 opens 167), in the log (214), inside (373), too low (300), a trade-in
+		-- (215) and a line of two visits (400, 401).
+		list("Q", req, args[3] .. ":77", {
+			"N,166,1,22,14,0,o,o,0,167,-,The Defias Brotherhood", "G,166,C,234,Gryan Stoutmantle,Westfall", "O,166,K,639,1,i,6,6,Edwin VanCleef,-",
+			"N,167,1,22,14,0,o,o,166,0,-,Oh Brother. . .", "G,167,C,1,Wilder Thistlenettle,Stormwind City", "O,167,I,1875,1,i,6,-1,Thistlenettle's Badge,-",
+			"N,214,1,17,14,0,o,o,0,0,-,Red Silk Bandanas", "G,214,C,235,Scout Riell,Westfall", "O,214,I,915,10,i,6,-1,Red Silk Bandana,-",
+			"O,214,K,598,4,i,6,-1,Defias Miner,-",
+			"N,215,1,20,14,132,i,i,0,0,-,A Trade", "G,215,C,9,Trader,Deadmines", "O,215,I,916,5,i,6,-1,Token,-", "W,215,5191,Cruel Barb",
+			"N,300,1,22,60,0,o,o,0,0,-,Too Early", "G,300,C,3,Someone,Westfall", "O,300,K,646,1,i,6,3,Mr. Smite,-",
+			"N,373,1,22,16,0,i,o,0,0,-,The Unsent Letter", "G,373,I,2874,Unsent Letter,-", "E,373,C,5,Baros Alexston,Stormwind City",
+			"N,400,1,22,16,0,o,o,0,401,-,First Visit", "G,400,C,6,Marshal,Redridge", "O,400,K,646,1,i,6,3,Mr. Smite,-",
+			"N,401,1,22,16,0,o,o,400,0,-,Second Visit", "G,401,C,6,Marshal,Redridge", "O,401,K,639,1,i,6,6,Edwin VanCleef,-",
+			"N,500,1,22,16,0,o,o,0,0,-,Two Places", "G,500,C,6,Marshal,Redridge", "O,500,I,917,2,o,18,1,Holy Thing,-,18", "O,500,K,639,1,i,6,6,Edwin VanCleef,-,0", "B,500,6,3",
+			"N,501,1,22,16,512,o,o,0,0,-,Only For Twentyfive", "G,501,C,6,Marshal,Redridge", "O,501,K,639,1,i,6,6,Edwin VanCleef,-,0",
+			"V,400/401" })
+	elseif cmd == "QP" then
+		local rows = {}
+		for r in stepStates:gmatch("[^;]+") do table.insert(rows, r) end
+		list("Q", req, args[3] .. ":77", rows)
+	elseif cmd == "QI" then
+		if longChain then list("Q", req, args[3], longChain) return end
+		list("Q", req, args[3], { "Q,166,0,22,14,8,2650,1800,C,234,The Defias Brotherhood,Gryan Stoutmantle,Westfall", "R,166,-,5193*1/2874*1",
+			"H,166,65,3,The First Part,C,Gryan Stoutmantle,Westfall", "H,166,132,0,The Second Part,C,Wiley the Black,Lakeshire",
+			"H,166,166,5,The Defias Brotherhood,C,Gryan Stoutmantle,Westfall", "H,166,0,2" })
 	elseif cmd == "QD" then
 		list("T", req, args[3], { "O,Kill Edwin VanCleef and bring his head to $N.", "K,639,1,Edwin VanCleef",
 			"I,3637,1,Head of VanCleef", "P,155,1,The Defias Brotherhood" })
@@ -1787,6 +1814,141 @@ step("slash commands", function ()
 	SlashCmdList.JOURNAL("reset")
 	SlashCmdList.JOURNAL("smite")
 	tick(1)
+end)
+
+step("quests step by step", function ()
+	helloFlags = 7679 + 16384
+	questLog = { { id = 214, name = "Red Silk Bandanas", boards = { { "Defias Miner slain: 1/4", "monster" } } } }
+	bags = { [915] = 3 }
+	function UnitLevel() return 20 end
+	function GetNumQuestLogEntries() return #questLog end
+	function GetQuestLogTitle(i) local q = questLog[i] return q.name, 17, nil, nil, nil, nil, q.complete, nil, q.id end
+	function GetNumQuestLeaderBoards(i) return #questLog[i].boards end
+	function GetQuestLogLeaderBoard(b, i) return table.unpack(questLog[i].boards[b]) end
+	function GetItemCount(id) return bags[id] or 0 end
+	J.SayHello()
+	tick(1)
+	assert(J.Has(J.HELLO_QUEST_STEPS), "quest steps flag not read")
+	inInstance = false
+	local from = #sent
+	J.OpenInstance(6, { tab = "overview" })
+	tick(1)
+	assert(textShown("^Before$") and textShown("Next:|r .*you need Unsent Letter to get in"), "Overview row missing")
+	local asked = {}
+	for i = from + 1, #sent do local c = sent[i]:match("^(%u+)") asked[c] = (asked[c] or 0) + 1 end
+	assert(asked.QS == 1 and asked.QP == 1 and not asked.Q and not asked.QI, "the page asked more than its two answers")
+	assert(J.QuestNeedsBoss(6, 6) and J.QuestNeedsBoss(6, 3) and not J.QuestNeedsBoss(6, 100), "wrong bosses marked")
+	from = #sent
+	J.Show({ tab = "quests" })
+	tick(0.5)
+	for i = from + 1, #sent do assert(not sent[i]:match("^Q"), "opening the tab asked again: " .. sent[i]) end
+	assert(textShown("1%. Before$") and textShown("4%. Another run") and textShown("Trade%-ins"), "step boxes missing")
+	assert(textShown("The Defias Brotherhood") and textShown("Needs level 60") and textShown("%[22%]"), "before rows missing")
+	assert(textShown("Goes through Scarlet Monastery"), "the dungeon on the way to a quest missing")
+	assert(not textShown("Only For Twentyfive"), "a quest for another group size listed")
+	assert(not textShown("The Unsent Letter"), "a quest that starts inside listed under before")
+	local function open(title)
+		local box = find(function (f) return f.__kind == "Button" and type(rawget(f, "title")) == "table" and f.title.__text:find(title) and f:IsVisible() end)
+		assert(box, title .. " box missing")
+		box.__scripts.OnClick(box)
+		tick(0.3)
+	end
+	open("Inside")
+	assert(textShown("The Unsent Letter") and textShown("^Edwin VanCleef$") and textShown("Red Silk Bandana.*3/10")
+		and textShown("Defias Miner.*1/4") and textShown("^For .*Oh Brother")
+		and textShown("^Not picked up yet$"), "inside rows or counts missing")
+	open("Another run")
+	assert(textShown("^Run 1$") and textShown("^Run 2$"), "runs missing")
+	open("Trade")
+	assert(textShown("^Cruel Barb$") and textShown("Token 0/5"), "trade-in missing")
+	open("Hand in")
+	assert(textShown("Nothing to hand in yet"), "hand in isn't empty")
+	assert(textShown("Before you can hand in: Scarlet Monastery") and textShown("2 Holy Thing"), "what another dungeon still has missing")
+
+	-- Opening a quest asks for that one, once.
+	open("Before")
+	from = #sent
+	local row = find(function (f) return f.__kind == "Button" and rawget(f, "quest") and rawget(f, "key") == 166 and f:IsVisible() end)
+	row.__scripts.OnClick(row)
+	tick(0.5)
+	assert(textShown("bring his head to Tester") and textShown("2,650 XP"), "opened quest's text or pay missing")
+	assert(textShown("The whole chain.*3 quests") and textShown("^1%. The First Part$") and textShown("^2%. The Second Part$")
+		and textShown("^Wiley the Black, Lakeshire$") and textShown("this quest") and textShown("2 separate quests"), "the chain missing")
+	local n = 0
+	for i = from + 1, #sent do if sent[i]:match("^QI") then n = n + 1 end end
+	assert(n == 1, "opened quest asked " .. n .. " times")
+	local step2 = find(function (f) return f.__kind == "Button" and type(rawget(f, "name")) == "table" and f.name.__text == "2. The Second Part" and f:IsVisible() end)
+	from = #sent
+	step2.button.__scripts.OnClick(step2.button)
+	tick(0.3)
+	assert(sent[from + 1] and sent[from + 1]:match("^M:.*Q:132"), "the chain's Map button asked for something else")
+
+	-- A long chain is folded: its later quests early on, its earlier ones further along.
+	local function chainShown(done)
+		J.Fire("CACHE_RESET")
+		local rows = { "Q,166,0,22,14,8,2650,1800,C,234,The Defias Brotherhood,Gryan Stoutmantle,Westfall", "R,166,-,-" }
+		for i = 1, 16 do table.insert(rows, "H,166," .. (1000 + i) .. "," .. (i <= done and 3 or i == done + 1 and 0 or 5) .. ",Link " .. i .. ",C,Someone,Westfall") end
+		longChain = rows
+		J.Show({ tab = "loot" })
+		J.Show({ tab = "quests" })
+		tick(1)
+		local function click(text)
+			local b = find(function (f) return f.__kind == "Button" and type(rawget(f, "name")) == "table" and tostring(f.name.__text):find(text) and f:IsVisible() end)
+			assert(b, text .. " missing")
+			b.__scripts.OnClick(b)
+			tick(0.5)
+		end
+		if not textShown("The whole chain") then click("^The Defias Brotherhood") end
+		return click
+	end
+	local click = chainShown(0)
+	assert(textShown("^1%. Link 1$") and textShown("^8%. Link 8$") and not textShown("Link 9$") and not textShown("Link 16$"), "early on, the later quests aren't folded")
+	click("^Show 8 more quests$")
+	assert(textShown("^1%. Link 1$") and textShown("^16%. Link 16$"), "the later quests don't open")
+	click("^Show fewer quests$")
+	assert(not textShown("Link 16$"), "the later quests don't fold again")
+	click = chainShown(12)
+	assert(textShown("^16%. Link 16$") and textShown("^9%. Link 9$") and not textShown("Link 8$"), "further along, the earlier quests aren't folded")
+	click("^Show 8 more quests$")
+	assert(textShown("^1%. Link 1$") and textShown("^16%. Link 16$"), "the earlier quests don't open")
+	click("^Show fewer quests$")
+	longChain = nil
+
+	-- The quest log changing asks for the progress only; counts changing asks for nothing.
+	from = #sent
+	J.Fire("QUESTS_CHANGED")
+	tick(0.5)
+	for i = from + 1, #sent do assert(not sent[i]:match("^Q[SP]"), "asked again with the same quests") end
+	questLog[1].complete = 1
+	stepStates = stepStates:gsub("214,1", "214,2")
+	J.Fire("QUESTS_CHANGED")
+	tick(0.5)
+	open("Hand in")
+	assert(textShown("^Red Silk Bandanas$") and textShown("Scout Riell"), "finished quest not under hand in")
+
+	-- Opened again: the same page and tab, on the step that fits by then.
+	open("Trade")
+	JournalFrame:Hide()
+	JournalFrame:Show()
+	tick(1)
+	assert(J.view.instance == 6 and J.view.tab == "quests", "opened somewhere else than it was closed")
+	assert(textShown("^Red Silk Bandanas$") and textShown("Scout Riell"), "not on the step that fits after opening again")
+	J.Show({ tab = "loot" })
+	JournalFrame:Hide()
+	JournalFrame:Show()
+	tick(1)
+	assert(J.view.tab == "loot", "opening the journal went to another tab")
+	J.Show({ tab = "quests" })
+	tick(0.5)
+
+	-- Nothing goes out while the journal is closed.
+	JournalFrame:Hide()
+	from = #sent
+	questLog = {}
+	J.Fire("QUESTS_CHANGED")
+	tick(2)
+	assert(#sent == from, "asked with the journal closed: " .. tostring(sent[#sent]))
+	helloFlags = 7679
 end)
 
 print(errors == 0 and "OK" or (errors .. " error(s)"))

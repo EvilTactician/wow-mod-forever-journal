@@ -22,6 +22,7 @@ J.HELLO_MODELS = 1024
 J.HELLO_LIVE = 2048
 J.HELLO_QUEST_LINKS = 4096
 J.HELLO_QUEST_DROPS = 8192
+J.HELLO_QUEST_STEPS = 16384
 
 -- What this addon can do, sent with HELLO (AddonFeatureFlags in src/Journal.h): open a tab when
 -- the server says OPEN (the Town Guide spell and .find), and answer OPENED.
@@ -44,7 +45,8 @@ J.CLASS_BITS = { WARRIOR = 1, PALADIN = 2, HUNTER = 4, ROGUE = 8, PRIEST = 16, D
 	WARLOCK = 256, DRUID = 1024 }
 
 -- Quest states.
-J.QUEST = { AVAILABLE = 0, ACTIVE = 1, COMPLETE = 2, DONE = 3, LOW_LEVEL = 4, PREREQ = 5, LOCKED = 6, ERA = 7 }
+J.QUEST = { AVAILABLE = 0, ACTIVE = 1, COMPLETE = 2, DONE = 3, LOW_LEVEL = 4, PREREQ = 5, LOCKED = 6, ERA = 7,
+	REPUTATION = 8, SKILL = 9 } -- the last two only in a quest plan (QuestPlan.lua)
 
 J.EXPANSIONS = { [0] = "Classic", [1] = "Burning Crusade", [2] = "Wrath of the Lich King" }
 

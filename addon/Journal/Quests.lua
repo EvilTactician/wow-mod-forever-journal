@@ -2,8 +2,9 @@
 -- done, too low, needs an earlier quest, not in your era yet), who gives it and where, the XP and
 -- money it pays you and its reward items, and for a quest in a chain where the chain starts (click
 -- it for a map flag on that giver). Click a quest for its objectives and a map flag on its
--- giver. J.CreateQuestList makes one; the instance page's Quests tab (below) and the journal's
--- Quests window tab (QuestTab.lua) both use it.
+-- giver. J.CreateQuestList makes one, for the journal's Quests window tab (QuestTab.lua). The instance
+-- page's Quests tab (below) shows its quests step by step (QuestSteps.lua), and in such a list
+-- with a server module from before that.
 
 local J = Journal
 local Q = J.QUEST
@@ -344,11 +345,31 @@ local empty = pane:CreateFontString(nil, "OVERLAY", "GameFontDisable")
 empty:SetPoint("TOP", pane, "TOP", 0, -80)
 empty:SetWidth(380)
 
+-- Step by step (QuestSteps.lua) where the server has it; the plain list above on an older one.
+local steps = J.CreateQuestSteps(pane)
+local function showSteps(shown)
+	J.SetShown(steps.frame, shown)
+	J.SetShown(filterCheck, not shown)
+	J.SetShown(countText, not shown)
+	J.SetShown(list.scroll, not shown)
+end
+
 local serial = 0
 
 function pane:Refresh(ctx)
 	serial = serial + 1
 	local mine = serial
+	local stepwise = J.Has(J.HELLO_QUEST_STEPS)
+	showSteps(stepwise)
+	if stepwise then
+		empty:Hide()
+		steps:Refresh(ctx, function (ok)
+			if mine ~= serial or ok then return end
+			empty:SetText("The quests couldn't be loaded.")
+			empty:Show()
+		end)
+		return
+	end
 	filterCheck:SetChecked(JournalCharDB.hideDoneQuests and true or false)
 	if pane.lastInst ~= ctx.inst.id then
 		pane.lastInst = ctx.inst.id
@@ -376,6 +397,7 @@ function pane:Refresh(ctx)
 	end)
 end
 
-J.On("QUESTS_STALE", function () if pane:IsShown() and J.ctx then pane:Refresh(J.ctx) end end)
+J.On("STATUS", function () if pane:IsVisible() and J.ctx and J.Has(J.HELLO_QUEST_STEPS) then pane:Refresh(J.ctx) end end)
+J.On("QUESTS_STALE", function () if pane:IsVisible() and J.ctx then pane:Refresh(J.ctx) end end)
 
 J.RegisterPane("quests", pane)
