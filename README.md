@@ -1,10 +1,10 @@
-# Journal 2.16.5
+# Journal 2.16.6
 
 <div align="center">
 
 ![Interface Version](https://img.shields.io/badge/Interface-30300-blue)
 ![WoW Version](https://img.shields.io/badge/WoW-3.3.5a-orange)
-[![Version](https://img.shields.io/badge/Version-2.16.5-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
+[![Version](https://img.shields.io/badge/Version-2.16.6-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
@@ -138,15 +138,22 @@ rares come last. On the right, the difficulty menu and four tabs:
   opens on the one you need: Inside while you're in there, Hand in when you come out with finished
   quests, Before you go otherwise.
   - **Before you go**: what to pick up, by place, each with its level, who gives it and a Map button.
-    A quest further along a chain says how many come first and flags the one you're at. Quests you're
+    A quest further along a chain says how many come first, which dungeons they go through, and flags
+    the one you're at. What a quest needs from a dungeon that comes before this one (an earlier
+    progression stage, or clearly lower level) is listed first. Quests you're
     too low for are red with the level they need. Also what lets you in (keys, attunements, the
     progression stage), what to bring for a quest given inside, and folded away what's ready in your
     log, done, not open to you or for a later stage.
   - **Inside**: who to find in there, the bosses a quest needs in boss order and everything along the
     way, with your counts. The boss list on the left has a gold skull on those bosses, on every tab.
-  - **Hand in**: finished quests by where they're handed in, and the next part each one opens.
+  - **Hand in**: finished quests by where they're handed in, and the next part each one opens. What
+    a quest still needs from another dungeon is here too.
   - **Another run**: quest lines one visit can't finish, run by run, and what the next one takes.
   - **Trade-ins**: gear, reputation and token turn-ins, with what you have towards each.
+
+  A quest that needs several dungeons is on the page of each, with only that dungeon's part under
+  Inside. Of the daily and weekly quests the realm picks from a pool, only the ones on offer now are
+  listed; a raid's 10 and 25 player ones go with the difficulty tab.
 
   Click a quest for its objectives, pay and rewards; Shift-click links it in chat. Only what your
   character can do is listed: class, race, professions, Aldor or Scryers, holidays that are on.

@@ -34,6 +34,7 @@
 #include <array>
 #include <string>
 #include <string_view>
+#include <map>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -272,6 +273,10 @@ namespace Journal
         // or is summoned by.
         std::unordered_map<uint32, std::unordered_set<uint32>> CreatureMaps();
 
+        // The journal instances a quest is done in (the one it's listed under first), by their maps'
+        // ids: map -> instance.
+        std::vector<std::pair<uint32, uint32>> const& InstancesOf(uint32 questId);
+
         // The quests an instance lists for the player (the race, class and versions they're shown),
         // and its map; false when there's no such instance.
         bool QuestsFor(Player* player, uint32 instance, uint32& map, std::vector<uint32>& quests);
@@ -468,6 +473,11 @@ namespace Journal
         // gives it (a quest any race may do stays with the faction of its givers). Game masters see all.
         bool Visible(Player* player, Quest const* quest);
 
+        // Who gives each quest: (creature or object, quest). The daily and weekly ones the server
+        // picks from a pool are all in it, on offer now or not.
+        std::vector<std::pair<uint32, uint32>> CreatureGivers();
+        std::vector<std::pair<uint32, uint32>> ObjectGivers();
+
         // The quest log group a zone is listed in: 'E', 'K', 'O', 'N' for the continents (the blood
         // elf and draenei zones with their quest log's), 'D', 'R', 'B' for instances, 'X' else.
         char GroupOfZone(uint32 zoneId);
@@ -480,6 +490,11 @@ namespace Journal
         // Where everything quests ask for is found. After the bosses and their abilities are read,
         // before the quests are put under their instances (BetterMap).
         void Gather();
+
+        // Every instance map a quest sends the player to, whatever it's filed under: where its things
+        // and creatures are, who gives or takes it in there; hint: a boss it wants on that map (the
+        // journal instance it's of), 0 for none. listed: the map it's listed under already, or 0.
+        std::map<uint32, uint32> SentTo(uint32 questId, uint32 listed);
 
         // The instance map a quest really plays on, when it's filed under another one: the daily
         // for the Botanica's last boss under Tempest Keep. map itself otherwise.

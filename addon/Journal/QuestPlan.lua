@@ -38,7 +38,14 @@ local function parseSteps(result)
 			q.ender = { kind = tostring(r[3]), entry = r[4], name = str(r[5]), where = str(r[6]) }
 		elseif q and kind == "O" then
 			table.insert(q.goals, { kind = r[3], entry = r[4], count = r[5], inside = r[6] == "i", instance = r[7],
-				boss = r[8] >= 0 and r[8] or nil, name = str(r[9]), source = J.NonEmpty(str(r[10])) })
+				boss = r[8] >= 0 and r[8] or nil, name = str(r[9]), source = J.NonEmpty(str(r[10])),
+				elsewhere = (tonumber(r[11]) or 0) > 0 and r[11] or nil })
+		elseif q and kind == "B" then
+			local g = q.goals[#q.goals]
+			if g then
+				g.more = g.more or {}
+				table.insert(g.more, { instance = r[3], boss = r[4] })
+			end
 		elseif q and kind == "W" then
 			q.reward = { item = r[3], name = str(r[4]) }
 		elseif q and kind == "T" then
@@ -74,8 +81,10 @@ local function parseProgress(result)
 	local out = { states = {}, leads = {}, stamp = tonumber(result.meta[2]) }
 	for _, r in ipairs(result.rows) do
 		if r[1] == "L" then
-			out.leads[r[2]] = { id = r[3], steps = r[4], visit = r[5] == 1, state = r[6], name = r[7] and str(r[7]),
-				giver = r[7] and { kind = tostring(r[8]), name = str(r[9]), where = str(r[10]) } or nil }
+			local through = {}
+			for id in tostring(r[7] or "-"):gmatch("%d+") do table.insert(through, tonumber(id)) end
+			out.leads[r[2]] = { id = r[3], steps = r[4], visit = r[5] == 1, state = r[6], through = through, name = r[8] and str(r[8]),
+				giver = r[8] and { kind = tostring(r[9]), name = str(r[10]), where = str(r[11]) } or nil }
 		else
 			out.states[r[1]] = r[2]
 		end
@@ -212,11 +221,44 @@ local function stretches(line, plan, states)
 	return out
 end
 
+-- Whether one instance comes before another: it opens at an earlier progression stage or in an
+-- earlier expansion, or is for a clearly lower level. Neither of the two can.
+local function comesBefore(a, b)
+	local function opens(inst)
+		local stage, expansion
+		for _, v in ipairs(inst.variants or {}) do
+			if not stage or v.reqState < stage then stage = v.reqState end
+			if not expansion or v.expansion < expansion then expansion = v.expansion end
+		end
+		return stage or 0, expansion or inst.expansion or 0
+	end
+	local stageA, expansionA = opens(a)
+	local stageB, expansionB = opens(b)
+	if stageA ~= stageB then return stageA < stageB end
+	if expansionA ~= expansionB then return expansionA < expansionB end
+	return (a.targetLevel or 0) + 3 <= (b.targetLevel or 0)
+end
+
 -- Works out the plan. bosses: the instance's boss list (for the order); requirements: what lets
 -- you in, still missing (rows of J.LoadStatus). inTier(q): whether a quest is this tab's (Onyxia
 -- and Naxxramas are in two expansions).
-local function build(plan, prog, bosses, requirements, inTier)
+local function build(plan, prog, bosses, requirements, inTier, inst, players)
 	local states, leads = prog.states, prog.leads
+	local inThisTab = inTier
+	-- A raid's quests for its other size (the page's difficulty tab), and what follows them.
+	local function otherSize(q)
+		return bit.band(q.flags, 256) ~= 0 and players and players > 10 or bit.band(q.flags, 512) ~= 0 and players and players <= 10
+	end
+	inTier = function (q)
+		if not inThisTab(q) then return false end
+		local cur = q
+		for _ = 1, 10 do
+			if not cur then break end
+			if otherSize(cur) and not (states[q.id] == Q.ACTIVE or states[q.id] == Q.COMPLETE) then return false end
+			cur = plan.quests[cur.prev]
+		end
+		return true
+	end
 	local log = readLog()
 	local order = {}
 	for i, b in ipairs(bosses or {}) do order[b.key] = i end
@@ -225,9 +267,9 @@ local function build(plan, prog, bosses, requirements, inTier)
 	for id, q in pairs(plan.quests) do names[id] = q.name end
 	local out = {
 		names = names,            -- quest id -> name
-		before = { places = {}, bring = {}, ready = {}, entry = {}, toDo = 0 },
+		before = { places = {}, dungeons = {}, bring = {}, ready = {}, entry = {}, toDo = 0 },
 		inside = { people = {}, bosses = {}, rest = {}, left = 0, done = 0 },
-		handIn = { places = {}, count = 0 },
+		handIn = { places = {}, count = 0, elsewhere = {}, elsewhereCount = 0 },
 		again = { lines = {} },
 		trade = { groups = {}, count = 0, ready = 0 },
 		later = {}, locked = {}, done = {},
@@ -283,11 +325,27 @@ local function build(plan, prog, bosses, requirements, inTier)
 	while grew do
 		grew = false
 		for _, id in ipairs(plan.order) do
-			local q = plan.quests[id]
-			local n = coming[id] and q.endIn and q.next ~= 0 and plan.quests[q.next]
-			if n and not coming[n.id] and states[n.id] == Q.PREREQ and n.startIn and bit.band(n.flags, J.TRADE_IN) == 0 then
-				coming[n.id], after[n.id] = 3, q
+			local n = plan.quests[id]
+			local q = plan.quests[n.prev]
+			if q and coming[q.id] and q.endIn and not coming[id] and states[id] == Q.PREREQ and n.startIn and n.kind == 1
+				and inTier(n) and bit.band(n.flags, J.TRADE_IN) == 0 then
+				coming[id], after[id] = 3, q
 				grew = true
+			end
+		end
+	end
+
+	-- What a quest wants from other instances: before going in here when that one comes first,
+	-- else before it can be handed in.
+	local function fromElsewhere(q)
+		for _, g in ipairs(q.goals) do
+			local there = g.elsewhere and not g.done and J.Instance(g.elsewhere)
+			if there then
+				local first = comesBefore(there, inst)
+				local p = place(first and out.before.dungeons or out.handIn.elsewhere, there.name)
+				p.instance = there
+				table.insert(p.rows, { quest = q, goal = g })
+				if first then out.before.toDo = out.before.toDo + 1 else out.handIn.elsewhereCount = out.handIn.elsewhereCount + 1 end
 			end
 		end
 	end
@@ -342,7 +400,7 @@ local function build(plan, prog, bosses, requirements, inTier)
 					end
 				elseif state == Q.ACTIVE then
 					local outside
-					for _, g in ipairs(q.goals) do if not g.inside and not g.done then outside = true end end
+					for _, g in ipairs(q.goals) do if not g.inside and not g.elsewhere and not g.done then outside = true end end
 					if outside and not q.startIn then
 						table.insert(place(out.before.places, "On the way, or anywhere outside").rows, { quest = q, finish = true, giver = q.giver })
 						out.before.toDo = out.before.toDo + 1
@@ -354,7 +412,7 @@ local function build(plan, prog, bosses, requirements, inTier)
 				-- What a quest that starts inside wants brought along.
 				if q.startIn and (state == Q.AVAILABLE or state == Q.ACTIVE) then
 					for _, g in ipairs(q.goals) do
-						if g.kind == "I" and not g.inside then table.insert(out.before.bring, { quest = q, goal = g }) end
+						if g.kind == "I" and not g.inside and not g.elsewhere then table.insert(out.before.bring, { quest = q, goal = g }) end
 					end
 				end
 
@@ -368,6 +426,7 @@ local function build(plan, prog, bosses, requirements, inTier)
 
 		-- Inside.
 		if coming[id] then
+			if not entryQuest[id] then fromElsewhere(q) end
 			local waiting = coming[id] ~= 1
 			local counted = false
 			local function add(list, row)
@@ -384,14 +443,21 @@ local function build(plan, prog, bosses, requirements, inTier)
 			end
 			for _, g in ipairs(q.goals) do
 				if g.inside then
-					if g.boss and order[g.boss] then
-						local row = bossRows[g.boss]
-						if not row then
-							row = { boss = g.boss, goals = {}, done = true }
-							bossRows[g.boss] = row
+					local keys = {}
+					if g.boss and order[g.boss] then table.insert(keys, g.boss) end
+					for _, m in ipairs(g.more or {}) do
+						if m.instance == inst.id and order[m.boss] then table.insert(keys, m.boss) end
+					end
+					if #keys > 0 then
+						for _, key in ipairs(keys) do
+							local row = bossRows[key]
+							if not row then
+								row = { boss = key, goals = {}, done = true }
+								bossRows[key] = row
+							end
+							table.insert(row.goals, { quest = q, goal = g, waiting = waiting and not (q.startIn and canStart) })
+							if not g.done then row.done = false end
 						end
-						table.insert(row.goals, { quest = q, goal = g, waiting = waiting and not (q.startIn and canStart) })
-						if not g.done then row.done = false end
 						counted = true
 					elseif not (q.startIn and canStart) then
 						-- A quest's creatures and things of one kind are one thing to do.
@@ -511,8 +577,8 @@ end
 -----------------------------------------
 -- for the pages
 
--- The plan of an instance on a tier's tab: done(plan), nil when the server doesn't have it.
-function J.LoadQuestPlan(inst, tier, bosses, requirements, done)
+-- The plan of an instance on a tier's tab, for a group of this many players: done(plan), nil when the server doesn't have it.
+function J.LoadQuestPlan(inst, tier, bosses, requirements, done, players)
 	if not J.Has(J.HELLO_QUEST_STEPS) then done(nil) return end
 	local function try(again)
 		loadSteps(inst, function (plan)
@@ -525,7 +591,7 @@ function J.LoadQuestPlan(inst, tier, bosses, requirements, done)
 					if again then try(false) else done(nil) end
 					return
 				end
-				done(build(plan, prog, bosses, requirements, function (q) return J.InTier(inst, tier, q.level) end))
+				done(build(plan, prog, bosses, requirements, function (q) return J.InTier(inst, tier, q.level) end, inst, players))
 			end)
 		end)
 	end

@@ -151,6 +151,7 @@ namespace Journal::Index
             std::vector<Variant> variants;
             std::vector<Boss> bosses;
             std::vector<uint32> quests;
+            std::vector<uint32> allQuests; // and the ones listed elsewhere that send the player here too
             // entrance on its continent
             int32 entranceMap = -1;
             float entranceX = 0.0f;
@@ -204,6 +205,7 @@ namespace Journal::Index
             std::unordered_multimap<uint32, std::size_t> byMap;
             std::unordered_map<uint32, Giver> givers;            // quest -> who starts it
             std::unordered_map<uint32, uint32> questMaps;        // quest -> the map of the instance it's listed under
+            std::unordered_map<uint32, std::vector<std::pair<uint32, uint32>>> questInstances; // quest -> every (map, instance) it's done in
             std::unordered_set<uint32> movedQuests;              // quests listed under another instance than they're filed under
             std::unordered_map<uint32, std::vector<std::pair<char, uint32>>> itemSources; // entry item -> Q quest / D, V creature
             std::unordered_map<uint32, Giver> creatureSpots;     // source creatures: their first spawn
@@ -1051,9 +1053,9 @@ namespace Journal::Index
             // Who starts each quest.
             std::unordered_map<uint32, uint32> creatureStarter, objectStarter, itemStarter;
             std::unordered_set<uint32> starterItems;
-            for (auto const& [creature, quest] : *sObjectMgr->GetCreatureQuestRelationMap())
+            for (auto const& [creature, quest] : Quests::CreatureGivers())
                 creatureStarter.emplace(quest, creature);
-            for (auto const& [object, quest] : *sObjectMgr->GetGOQuestRelationMap())
+            for (auto const& [object, quest] : Quests::ObjectGivers())
                 objectStarter.emplace(quest, object);
             for (auto const& [entry, proto] : *sObjectMgr->GetItemTemplateStore())
                 if (proto.StartQuest)
@@ -1133,7 +1135,26 @@ namespace Journal::Index
                 addName(MapName(inst.map), inst.map);
             }
 
+            // Which instance on a map: the one whose boss it names, a raid quest to the raid, anything
+            // else to the dungeon.
+            auto pick = [&](Quest const* quest, uint32 map, std::size_t hint) -> std::size_t
+            {
+                if (hint != SIZE_MAX && sData.instances[hint].map == map)
+                    return hint;
+                std::size_t chosen = SIZE_MAX;
+                auto range = sData.byMap.equal_range(map);
+                for (auto itr = range.first; itr != range.second; ++itr)
+                {
+                    Instance const& inst = sData.instances[itr->second];
+                    bool wantRaid = IsRaidQuest(quest);
+                    if (chosen == SIZE_MAX || (inst.kind == (wantRaid ? KIND_RAID : KIND_DUNGEON)))
+                        chosen = itr->second;
+                }
+                return chosen;
+            };
+
             std::unordered_map<std::size_t, std::vector<Quest const*>> perInstance;
+            std::unordered_map<std::size_t, std::vector<Quest const*>> alsoIn; // the ones it isn't listed under
             for (auto const& [questId, quest] : sObjectMgr->GetQuestTemplates())
             {
                 if (quest->IsSeasonal() || quest->HasFlag(QUEST_FLAGS_TRACKING))
@@ -1191,8 +1212,26 @@ namespace Journal::Index
                     if (auto it = itemStarter.find(questId); it != itemStarter.end())
                         if (auto drop = starterItemMap.find(it->second); drop != starterItemMap.end())
                             map = drop->second;
+                // Every other instance it sends the player to.
+                auto listAlso = [&](uint32 listed)
+                {
+                    for (auto const& [other, bossOf] : QuestSteps::SentTo(questId, listed))
+                    {
+                        if (other == listed)
+                            continue;
+                        auto hint = sData.byId.find(bossOf);
+                        std::size_t at = pick(quest, other, hint != sData.byId.end() ? hint->second : SIZE_MAX);
+                        if (at == SIZE_MAX)
+                            continue;
+                        alsoIn[at].push_back(quest);
+                        sData.questInstances[questId].emplace_back(other, sData.instances[at].id);
+                    }
+                };
                 if (map < 0)
+                {
+                    listAlso(0);
                     continue;
+                }
                 // Filed under one instance, played in another.
                 if (uint32 better = QuestSteps::BetterMap(quest, uint32(map)); better != uint32(map) && sData.journalMaps.count(better))
                 {
@@ -1200,26 +1239,20 @@ namespace Journal::Index
                     sData.movedQuests.insert(questId);
                 }
 
-                // Which instance on the map: the one whose boss it names, a raid quest to the raid,
-                // anything else to the dungeon.
-                std::size_t chosen = SIZE_MAX;
-                if (instHint != SIZE_MAX && sData.instances[instHint].map == uint32(map))
-                    chosen = instHint;
-                else
+                if (instHint == SIZE_MAX)
                 {
-                    auto range = sData.byMap.equal_range(uint32(map));
-                    for (auto itr = range.first; itr != range.second; ++itr)
-                    {
-                        Instance const& inst = sData.instances[itr->second];
-                        bool wantRaid = IsRaidQuest(quest);
-                        if (chosen == SIZE_MAX || (inst.kind == (wantRaid ? KIND_RAID : KIND_DUNGEON)))
-                            chosen = itr->second;
-                    }
+                    std::map<uint32, uint32> const sentTo = QuestSteps::SentTo(questId, 0);
+                    if (auto here = sentTo.find(uint32(map)); here != sentTo.end())
+                        if (auto hint = sData.byId.find(here->second); hint != sData.byId.end())
+                            instHint = hint->second;
                 }
+                std::size_t chosen = pick(quest, uint32(map), instHint);
                 if (chosen == SIZE_MAX)
                     continue;
                 perInstance[chosen].push_back(quest);
                 sData.questMaps[questId] = sData.instances[chosen].map;
+                sData.questInstances[questId].emplace_back(sData.instances[chosen].map, sData.instances[chosen].id);
+                listAlso(sData.instances[chosen].map);
 
                 Giver g;
                 if (auto c = creatureStarter.find(questId); c != creatureStarter.end())
@@ -1246,19 +1279,25 @@ namespace Journal::Index
                 sData.givers[questId] = g;
             }
 
-            for (auto& [index, quests] : perInstance)
+            auto byLevel = [](Quest const* a, Quest const* b)
             {
-                std::sort(quests.begin(), quests.end(), [](Quest const* a, Quest const* b)
-                {
-                    if (a->GetMinLevel() != b->GetMinLevel())
-                        return a->GetMinLevel() < b->GetMinLevel();
-                    if (a->GetQuestLevel() != b->GetQuestLevel())
-                        return a->GetQuestLevel() < b->GetQuestLevel();
-                    return a->GetQuestId() < b->GetQuestId();
-                });
-                Instance& inst = sData.instances[index];
+                if (a->GetMinLevel() != b->GetMinLevel())
+                    return a->GetMinLevel() < b->GetMinLevel();
+                if (a->GetQuestLevel() != b->GetQuestLevel())
+                    return a->GetQuestLevel() < b->GetQuestLevel();
+                return a->GetQuestId() < b->GetQuestId();
+            };
+            for (std::size_t i = 0; i < sData.instances.size(); ++i)
+            {
+                Instance& inst = sData.instances[i];
+                std::vector<Quest const*>& quests = perInstance[i];
+                std::sort(quests.begin(), quests.end(), byLevel);
                 for (Quest const* q : quests)
                     inst.quests.push_back(q->GetQuestId());
+                quests.insert(quests.end(), alsoIn[i].begin(), alsoIn[i].end());
+                std::sort(quests.begin(), quests.end(), byLevel);
+                for (Quest const* q : quests)
+                    inst.allQuests.push_back(q->GetQuestId());
             }
 
             // Where the givers stand: their first spawn (creatures and objects).
@@ -1854,6 +1893,13 @@ namespace Journal::Index
         return itr != sData.questMaps.end() ? itr->second : 0;
     }
 
+    std::vector<std::pair<uint32, uint32>> const& InstancesOf(uint32 questId)
+    {
+        static std::vector<std::pair<uint32, uint32>> const none;
+        auto itr = sData.questInstances.find(questId);
+        return itr != sData.questInstances.end() ? itr->second : none;
+    }
+
     uint32 Stamp()
     {
         return sData.stamp;
@@ -2319,8 +2365,8 @@ namespace Journal::Index
             return false;
         Instance const& inst = sData.instances[itr->second];
         map = inst.map;
-        std::unordered_set<uint32> listed(inst.quests.begin(), inst.quests.end());
-        for (uint32 questId : inst.quests)
+        std::unordered_set<uint32> listed(inst.allQuests.begin(), inst.allQuests.end());
+        for (uint32 questId : inst.allQuests)
         {
             Quest const* q = sObjectMgr->GetQuestTemplate(questId);
             if (!q || !Quests::Visible(player, q))

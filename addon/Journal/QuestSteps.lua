@@ -34,6 +34,8 @@ local function tags(q)
 	if bit.band(q.flags, 1) ~= 0 then table.insert(parts, "Daily") end
 	if bit.band(q.flags, 2) ~= 0 then table.insert(parts, "Weekly") end
 	if bit.band(q.flags, 16) ~= 0 then table.insert(parts, "Heroic") end
+	if bit.band(q.flags, 256) ~= 0 then table.insert(parts, "10 player") end
+	if bit.band(q.flags, 512) ~= 0 then table.insert(parts, "25 player") end
 	if bit.band(q.flags, 64) ~= 0 then table.insert(parts, "Class quest") end
 	return #parts > 0 and (" |cff9d9d9d(" .. table.concat(parts, ", ") .. ")|r") or ""
 end
@@ -58,7 +60,7 @@ function J.QuestPlanFor(ctx, done)
 			J.Fire("QUEST_PLAN", ctx.inst.id)
 		end
 		done(plan)
-	end)
+	end, ctx.variant.players)
 end
 
 -- The steps worth a box: the first three always, the others when there's anything in them.
@@ -90,7 +92,10 @@ local function summary(plan, key)
 		if done > 0 then return left .. " left, " .. done .. " done" end
 		return plural(left, "thing", "things") .. " to do"
 	elseif key == "handIn" then
-		if plan.handIn.count == 0 then return hex(GREY) .. "Nothing yet|r" end
+		if plan.handIn.count == 0 then
+			if plan.handIn.elsewhereCount > 0 then return plural(#plan.handIn.elsewhere, "dungeon", "dungeons") .. " left first" end
+			return hex(GREY) .. "Nothing yet|r"
+		end
 		return hex(GREEN) .. plan.handIn.count .. " to hand in|r"
 	elseif key == "again" then
 		return plural(#plan.again.lines, "quest line", "quest lines")
@@ -538,7 +543,32 @@ function J.CreateQuestSteps(pane)
 
 	-- "Collect 10 Fractured Elemental Shards": the first quest of the ones to do before this one.
 	local function leadText(lead, name)
-		return "First: " .. (name or "an earlier quest") .. (lead.steps > 1 and (", then " .. plural(lead.steps - 1, "more", "more")) or "")
+		local names = {}
+		for _, id in ipairs(lead.through or {}) do
+			local there = J.Instance(id)
+			if there then table.insert(names, there.name) end
+		end
+		local way = ""
+		if #names > 0 then
+			local last = table.remove(names)
+			way = ". Goes through " .. (#names > 0 and (table.concat(names, ", ") .. " and ") or "") .. last
+		end
+		local more = way == "" and lead.steps > 1 and (", then " .. (lead.steps - 1) .. " more") or ""
+		return "First: " .. (name or "an earlier quest") .. more .. way
+	end
+
+	-- What quests want from other instances, one band each, with a way there.
+	local function elsewhere(list, title)
+		for _, p in ipairs(list) do
+			band(title .. p.name)
+			for _, r in ipairs(p.rows) do
+				local g = r.goal
+				local boss = g.boss and g.instance == p.instance.id and g.boss or nil
+				row({ icon = boss and SKULL or BOX, iconSize = boss and 22 or 18, quest = r.quest, key = r.quest.id .. "e" .. g.entry,
+					name = J.GoalText(r.quest, g), right = r.quest.name, button = boss and "Show boss" or "Show",
+					onButton = function () J.OpenInstance(p.instance.id, { boss = boss, tab = boss and "loot" or "quests" }) end })
+			end
+		end
 	end
 
 	local render = {}
@@ -575,7 +605,7 @@ function J.CreateQuestSteps(pane)
 							local there = J.Instance(g.instance)
 							g_.right = there and there.name or nil
 							g_.button, g_.onButton = "Show boss", function ()
-								J.Show({ page = "instance", instance = g.instance, boss = g.boss, tab = "loot" })
+								J.OpenInstance(g.instance, { boss = g.boss, tab = "loot" })
 							end
 						end
 						row(g_)
@@ -587,6 +617,8 @@ function J.CreateQuestSteps(pane)
 				end
 			end
 		end
+
+		elsewhere(plan.before.dungeons, "First, in ")
 
 		for _, p in ipairs(plan.before.places) do
 			local n = 0
@@ -603,7 +635,7 @@ function J.CreateQuestSteps(pane)
 				if r.finish then
 					local parts = {}
 					for _, g in ipairs(q.goals) do
-						if not g.inside then table.insert(parts, J.GoalText(q, g) .. (g.have and (" " .. g.have .. "/" .. g.count) or "")) end
+						if not g.inside and not g.elsewhere then table.insert(parts, J.GoalText(q, g) .. (g.have and (" " .. g.have .. "/" .. g.count) or "")) end
 					end
 					o.sub = table.concat(parts, ", ")
 				end
@@ -614,6 +646,7 @@ function J.CreateQuestSteps(pane)
 					mapButton(o, "Q", r.lead and r.lead.id or q.id, r.giver)
 				end
 				o.tip = { q.name, r.giver and r.giver.name ~= "" and ((r.giver.kind == "I" and "Starts from " or "From ") .. r.giver.name) or nil }
+				if r.lead then table.insert(o.tip, o.sub) end
 				row(o)
 			end
 		end
@@ -728,7 +761,7 @@ function J.CreateQuestSteps(pane)
 	end
 
 	function render.handIn(plan)
-		if plan.handIn.count == 0 then view:Note("Nothing to hand in yet. Finished quests show up here, by where they're handed in.") return end
+		if plan.handIn.count == 0 then view:Note("Nothing to hand in yet. Finished quests show up here, by where they're handed in.") end
 		for _, p in ipairs(plan.handIn.places) do
 			band(p.name, #p.rows .. " to hand in")
 			for _, r in ipairs(p.rows) do
@@ -737,6 +770,7 @@ function J.CreateQuestSteps(pane)
 					sub = r.next and (hex(BLUE) .. "Opens the next part: " .. r.next.name .. "|r") or nil }, "T", q.id, q.ender))
 			end
 		end
+		elsewhere(plan.handIn.elsewhere, "Before you can hand in: ")
 	end
 
 	-- What a stretch of a quest line comes down to: a title and up to three things.

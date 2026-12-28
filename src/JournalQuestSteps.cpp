@@ -11,21 +11,25 @@
  * QS rows:
  *   N,<quest>,<kind>,<level>,<min level>,<flags>,<start>,<end>,<quest before>,<next quest>,<skill it needs>,<name>
  *       kind: 1 one of the instance's quests, 2 one that lets you in, 0 another quest of a line
- *       flags: as Index::HandleQuests' Q rows, and 128 a trade-in; start and end: i inside, o outside
+ *       flags: as Index::HandleQuests' Q rows, 128 a trade-in, 256 and 512 for the raid's 10 or 25
+ *       player size; start and end: i inside, o outside
  *   G,<quest>,<kind C/G/I/->,<entry>,<giver>,<where>     who starts it
  *   E,<quest>,<kind C/G/->,<entry>,<name>,<where>        who takes it (left out when the giver does)
- *   O,<quest>,<K creature|U object|I item|E something else>,<entry>,<count>,<i|o>,<instance>,<boss>,<name>,<source>
+ *   O,<quest>,<K creature|U object|I item|E something else>,<entry>,<count>,<i|o>,<instance>,<boss>,<name>,<source>,<elsewhere>
  *       instance and boss: the journal boss it is or drops from, 0,-1 for anything else; source: the
  *       only creature or object an item comes from, when that's no boss
+ *       elsewhere: the other instance it's found in, 0 when that's out in the world
+ *   B,<quest>,<instance>,<boss>      another boss the thing above takes
  *   W,<quest>,<item>,<name>          a trade-in's only reward
  *   T,<quest>,<note>
  *   V,<quest>/<quest>/...            a line that takes more than one visit, in order
  *
  * QP rows:
  *   <quest>,<QuestState>             QSTATE_REPUTATION and QSTATE_SKILL say why it's locked
- *   L,<quest>,<lead>,<steps>,<visit 0/1>,<lead's state>,<lead's name>,<giver kind>,<giver>,<where>
+ *   L,<quest>,<lead>,<steps>,<visit 0/1>,<lead's state>,<instances>,<lead's name>,<giver kind>,<giver>,<where>
  *       for a quest that needs earlier ones: the one to do now, how many come before the quest,
- *       and whether one of them goes into the instance
+ *       whether one of them goes into the instance, and the other instances they go into, in order
+ *       ("136/137", "-" for none)
  *
  * <stamp> is worked out from the quests listed: another one than QS's means its rows are out of
  * date (a profession learned since).
@@ -59,6 +63,8 @@ namespace Journal::QuestSteps
     namespace
     {
         constexpr uint32 FLAG_TRADE = 128;
+        constexpr uint32 FLAG_10_PLAYER = 256;
+        constexpr uint32 FLAG_25_PLAYER = 512;
         constexpr std::size_t MAX_LINE = 30;       // quests followed along a line
         constexpr uint32 MAX_WALK = 600;           // quests looked at to find the longest line
         constexpr uint32 OBJECT_BIT = 0x80000000;  // an object's entry among creatures'
@@ -72,23 +78,81 @@ namespace Journal::QuestSteps
             uint32 quest;
             char start;     // i inside, o outside, 0 as worked out
             char goal;
+            char end;
             uint32 map;     // the instance it belongs under, 0 as worked out
             bool hide;      // nobody can get it
             char side;      // only for 'A'lliance or 'H'orde, 0 as the quest says
         };
         constexpr Override OVERRIDES[] =
         {
-            { 2926, 0, 'o', 0, false, 0 },     // Gnogaine: Irradiated Invaders are in front of Gnomeregan
-            { 4743, 0, 'o', 0, false, 0 },     // Seal of Ascension: Emberstrife, in Dustwallow Marsh
-            { 8733, 'o', 0, 0, false, 0 },     // Eranikus, Tyrant of the Dream: Malfurion, summoned in the open
-            { 11354, 0, 'i', 543, false, 0 },  // Wanted: Nazan's Riding Crop: his chest in Hellfire Ramparts
+            { 2926, 0, 'o', 0, 0, false, 0 },     // Gnogaine: Irradiated Invaders are in front of Gnomeregan
+            { 4743, 0, 'o', 0, 0, false, 0 },     // Seal of Ascension: Emberstrife, in Dustwallow Marsh
+            { 8733, 'i', 0, 'o', 109, false, 0 }, // Eranikus, Tyrant of the Dream: Malfurion comes to the Sunken Temple; a wisp near Darnassus
+            { 11354, 0, 'i', 0, 543, false, 0 },  // Wanted: Nazan's Riding Crop: his chest in Hellfire Ramparts
             // Wrath of the Lich King: who gives it stands in the Pit of Saron too, on the way in.
-            { 24500, 'i', 0, 668, false, 0 }, { 24802, 'i', 0, 668, false, 0 },
-            { 14352, 0, 0, 0, true, 0 },       // An Unholy Alliance: a second Small Scroll that nothing drops
+            { 24500, 'i', 0, 0, 668, false, 0 }, { 24802, 'i', 0, 0, 668, false, 0 },
+            // An Unholy Alliance: a second Small Scroll that nothing drops, and the quest after it.
+            { 14352, 0, 0, 0, 0, true, 0 }, { 14353, 0, 0, 0, 0, true, 0 },
             // Securing the Ramparts: Icecrown Citadel shows each side its own lieutenant.
-            { 24870, 0, 0, 0, false, 'H' }, { 24877, 0, 0, 0, false, 'H' },
-            { 24871, 0, 0, 0, false, 'A' }, { 24876, 0, 0, 0, false, 'A' },
+            { 24870, 0, 0, 0, 0, false, 'H' }, { 24877, 0, 0, 0, 0, false, 'H' },
+            { 24871, 0, 0, 0, 0, false, 'A' }, { 24876, 0, 0, 0, 0, false, 'A' },
         };
+
+        // Quests an instance lists though the data doesn't tie them to it: creatures only a script
+        // brings in, things made on the spot, or stuff for sale elsewhere too but only found there.
+        struct Also
+        {
+            uint32 quest;
+            uint32 map;
+            uint32 instance = 0; // which one, where a map holds two
+        };
+        constexpr Also ALSO[] =
+        {
+            { 1442, 48 }, { 9692, 48 },                             // the Corrupted Kor Gem
+            { 6922, 48 },                                           // Baron Aquanis comes out of the Fathom Stone
+            { 4463, 230 }, { 4482, 230 }, { 4483, 230 },            // the librams of Rumination, Tenacity and Resilience
+            { 7737, 230 }, { 13662, 230 },                          // Dark Iron Residue
+            { 5063, 229, 44 }, { 5067, 229, 44 }, { 5068, 229, 44 }, // the Pristine Hide of the Beast
+            { 5166, 229, 44 }, { 5167, 229, 44 }, { 5124, 229, 44 }, // the Chromatic Carapace; Unfired Plate Gauntlets
+            { 5103, 229, 44 }, { 5127, 229, 44 },                   // the smithy of Goraluk Anvilcrack
+            { 5305, 329 }, { 5307, 329 },                           // the Crimson Hammersmith, the Black Guard Swordsmith
+            { 9257, 329 }, { 9269, 329 }, { 9270, 329 }, { 9271, 329 }, // Atiesh, on the Consecrated Earth
+            { 9737, 329 }, { 7642, 329 },                           // the eternal flame; Stratholme Holy Water
+            { 7629, 289 }, { 7647, 289 }, { 7666, 289 }, { 8258, 289 }, { 9723, 289 }, // the lab and the Great Ossuary; Dark Runes
+            { 5526, 429 }, { 7631, 429 }, { 7643, 429 },            // the Felvine, the Dreadsteed, the Ancient Equine Spirit
+            { 7635, 249 }, { 8620, 249 }, { 8620, 409 },            // Onyxia's sinew; chapters of Draconic for Dummies
+            { 8728, 469 }, { 9250, 533 },                           // Elementium Ore; the Splinters of Atiesh
+            { 9836, 269 }, { 10902, 269 },                          // Medivh; the Rift Lords and Rift Keepers
+            { 10094, 555 }, { 10886, 552 },                         // the Codex of Blood; Millhouse Manastorm
+            { 10445, 550 },                                         // Kael'thas, for The Vials of Eternity
+            { 24476, 632 }, { 24560, 632 },                         // the Crucible of Souls
+        };
+
+        // Single things a quest asks for that the data doesn't place.
+        struct GoalOverride
+        {
+            uint32 quest;
+            uint32 entry;       // what it asks for, 0 for something done
+            uint32 map;         // where it is
+            uint32 creature;    // the boss it takes, 0 for none
+        };
+        constexpr GoalOverride GOALS[] =
+        {
+            { 7029, 17696, 1, 0 }, { 7041, 17696, 1, 0 },           // the orange pool is in front of Maraudon
+            { 4024, 11230, 230, 9016 },                             // A Taste of Flame: Bael'Gar
+            { 4866, 0, 229, 10596 },                                // Mother's Milk: Mother Smolderweb
+            { 5127, 12847, 229, 10899 },                            // The Demon Forge: Goraluk Anvilcrack
+            { 7509, 18492, 249, 10184 },                            // The Forging of Quel'Serrar: Onyxia
+            { 10946, 0, 550, 19514 },                               // Ruse of the Ashtongue: Al'ar
+            { 8201, 19880, 309, 14517 }, { 8201, 19880, 309, 14507 }, { 8201, 19880, 309, 14510 }, // A Collection of Heads:
+            { 8201, 19880, 309, 14509 }, { 8201, 19880, 309, 14515 },                             // the five priests
+            { 13821, 45814, 603, 32906 },                           // Heroic: Freya's Sigil, out of her gift
+            { 9831, 24514, 555, 0 }, { 9832, 24487, 545, 0 }, { 9832, 24488, 552, 0 }, // the Arcane Containers' key fragments
+        };
+
+        // Atiesh's quests take anyone, but only these classes can pick up its splinters.
+        constexpr uint32 ATIESH_QUESTS[] = { 9250, 9251, 9257, 9269, 9270, 9271 };
+        constexpr uint32 ATIESH_SPLINTER = 22726;
 
         struct Note
         {
@@ -112,6 +176,7 @@ namespace Journal::QuestSteps
             bool questItem = true;     // an item only quests use: found inside when it's there at all
             std::string name;
             std::string source;        // the only thing an item comes from
+            bool allBosses = false;    // it takes every one of the bosses, not any
             std::set<uint32> maps;     // where it's found, empty when nobody knows
             std::vector<std::pair<uint32, uint32>> bosses; // (instance, boss) it is or only drops from
         };
@@ -121,9 +186,11 @@ namespace Journal::QuestSteps
             std::vector<Goal> goals;
             std::set<uint32> itemStart; // where the item starting it is found
             bool startsFromItem = false;
+            uint32 startItem = 0;
             std::set<uint32> events;    // the world events everyone who starts it is only there for
             char startKind = '-';       // who the database says starts and takes it, spawned or not
             char endKind = '-';
+            std::vector<std::set<uint32>> contacts; // where each creature or object that gives or takes it is
             uint32 startEntry = 0;
             uint32 endEntry = 0;
             bool trade = false;
@@ -216,13 +283,24 @@ namespace Journal::QuestSteps
 
         bool ListedOn(uint32 questId, uint32 map)
         {
-            return Index::QuestMap(questId) == map;
+            return Index::QuestMap(questId) == map
+                || std::any_of(std::begin(ALSO), std::end(ALSO), [&](Also const& a) { return a.quest == questId && a.map == map; });
+        }
+
+        // Found in the journal's instances and nowhere else, one or two of them.
+        bool OnlyInstances(std::set<uint32> const& maps)
+        {
+            Index::Place place;
+            return !maps.empty() && maps.size() <= 2
+                && std::all_of(maps.begin(), maps.end(), [&](uint32 map) { return Index::FindInstanceOnMap(map, place); });
         }
 
         // Whether a quest starts (or, with ender, ends) inside the instance on a map.
         bool ContactInside(Quest const* q, Step const& step, Quests::Contact const& c, uint32 map, bool ender)
         {
             uint32 questId = q->GetQuestId();
+            if (Override const* o = OverrideOf(questId); ender && o && o->end)
+                return o->end == 'i' && (!o->map || o->map == map);
             if (!ender)
             {
                 if (Override const* o = OverrideOf(questId); o && o->start)
@@ -242,7 +320,7 @@ namespace Journal::QuestSteps
             if (Override const* o = OverrideOf(questId); o && o->goal)
                 return o->goal == 'i';
             if (!goal.maps.empty())
-                return goal.maps.count(map) && (goal.questItem || goal.maps.size() == 1);
+                return goal.maps.count(map) && (goal.questItem || goal.maps.size() == 1 || (goal.kind != 'I' && OnlyInstances(goal.maps)));
             // Not found anywhere: where the client's quest map marks it.
             if (QuestPOIVector const* pois = sObjectMgr->GetQuestPOIVector(questId))
             {
@@ -261,8 +339,10 @@ namespace Journal::QuestSteps
             // asks for and nothing drops is made in there too (a potion mixed on the spot).
             if (goal.kind == 'I' && sData.rewarded.count(goal.entry))
                 return false;
-            if (goal.kind == 'I' && !goal.questItem && !startsInside)
-                return false;
+            if (goal.kind == 'I' && !goal.questItem)
+                if (ItemTemplate const* proto = sObjectMgr->GetItemTemplate(goal.entry);
+                    !startsInside || !proto || proto->Class == ITEM_CLASS_TRADE_GOODS || proto->Class == ITEM_CLASS_REAGENT)
+                    return false;
             return ListedOn(questId, map);
         }
 
@@ -271,6 +351,19 @@ namespace Journal::QuestSteps
             static Step const none;
             auto itr = sData.steps.find(questId);
             return itr != sData.steps.end() ? itr->second : none;
+        }
+
+        // The other instance a thing is found in (of two, the one the quest goes to anyway); 0 when
+        // it's inside this one or out in the world.
+        uint32 GoalElsewhere(uint32 questId, Goal const& goal, uint32 map)
+        {
+            if (goal.maps.count(map) || !OnlyInstances(goal.maps))
+                return goal.bosses.size() == 1 && goal.maps.empty() ? goal.bosses.front().first : 0;
+            for (auto const& [other, instance] : Index::InstancesOf(questId))
+                if (goal.maps.count(other))
+                    return instance;
+            Index::Place place;
+            return Index::FindInstanceOnMap(*goal.maps.begin(), place) ? place.instance : 0;
         }
 
         // Which parts of a quest are inside the instance.
@@ -343,6 +436,8 @@ namespace Journal::QuestSteps
             if (!step.events.empty() && std::none_of(step.events.begin(), step.events.end(),
                 [](uint32 event) { return sGameEventMgr->IsActiveEvent(uint16(event)); }))
                 return false;
+            if (q->GetZoneOrSort() == -int32(QUEST_SORT_BREWFEST) && !IsHolidayActive(HOLIDAY_BREWFEST))
+                return false;
             // Someone the Quests tab doesn't know (a script brings them in), of the other side.
             if (step.startKind == 'C' && Quests::StarterFor(player, questId).kind == '-')
                 if (CreatureTemplate const* t = sObjectMgr->GetCreatureTemplate(step.startEntry))
@@ -352,8 +447,30 @@ namespace Journal::QuestSteps
             // Trading up a ring or trinket they don't have.
             if (step.upgrades && !player->HasItemCount(step.upgrades, 1, true))
                 return false;
+            // One that starts from, or asks for, something another class's (Atiesh's splinters).
+            auto otherClass = [player](uint32 item)
+            {
+                ItemTemplate const* proto = item ? sObjectMgr->GetItemTemplate(item) : nullptr;
+                return proto && !(proto->AllowableClass & player->getClassMask());
+            };
+            if (std::find(std::begin(ATIESH_QUESTS), std::end(ATIESH_QUESTS), questId) != std::end(ATIESH_QUESTS) && otherClass(ATIESH_SPLINTER))
+                return false;
+            if (otherClass(step.startItem) || std::any_of(step.goals.begin(), step.goals.end(),
+                [&](Goal const& goal) { return goal.kind == 'I' && otherClass(goal.entry); }))
+                return false;
             if (q->GetRequiredSkill() && !player->HasSkill(q->GetRequiredSkill()))
                 return false;
+            // One that follows another profession's.
+            Quest const* cur = q;
+            for (uint8 i = 0; i < 10; ++i)
+            {
+                uint32 before = Quests::PreviousFor(player, cur);
+                if (!before || player->IsQuestRewarded(before))
+                    break;
+                cur = sObjectMgr->GetQuestTemplate(before);
+                if (cur->GetRequiredSkill() && !player->HasSkill(cur->GetRequiredSkill()))
+                    return false;
+            }
             if (uint32 faction = q->GetRequiredMinRepFaction(); faction == FACTION_ALDOR || faction == FACTION_SCRYERS)
                 if (player->GetReputationRank(faction) < REP_NEUTRAL)
                     return false;
@@ -541,9 +658,13 @@ namespace Journal::QuestSteps
                     flags |= 8 | 16;
                     break;
                 case QUEST_TYPE_RAID:
-                case QUEST_TYPE_RAID_10:
-                case QUEST_TYPE_RAID_25:
                     flags |= 32;
+                    break;
+                case QUEST_TYPE_RAID_10:
+                    flags |= 32 | FLAG_10_PLAYER;
+                    break;
+                case QUEST_TYPE_RAID_25:
+                    flags |= 32 | FLAG_25_PLAYER;
                     break;
                 default:
                     break;
@@ -810,8 +931,8 @@ namespace Journal::QuestSteps
                 ItemTemplate const* proto = item ? sObjectMgr->GetItemTemplate(item) : nullptr;
                 if (!proto)
                     continue;
-                if (item == q->GetSrcItemId())
-                    continue; // handed out with the quest
+                if (auto itr = itemStarter.find(questId); item == q->GetSrcItemId() || (itr != itemStarter.end() && itr->second == item))
+                    continue; // handed out with the quest, or what starts it
                 if ((proto->Class == ITEM_CLASS_WEAPON || proto->Class == ITEM_CLASS_ARMOR) && sData.rewarded.count(item))
                     step.upgrades = item;
                 gear = gear || proto->Class == ITEM_CLASS_WEAPON || proto->Class == ITEM_CLASS_ARMOR;
@@ -848,12 +969,32 @@ namespace Journal::QuestSteps
                 }
             }
 
+            for (GoalOverride const& o : GOALS)
+                if (o.quest == questId)
+                    for (Goal& goal : step.goals)
+                        if (goal.entry == o.entry)
+                        {
+                            Index::Place place;
+                            goal.maps = { o.map };
+                            goal.questItem = true;
+                            if (!o.creature)
+                                continue;
+                            if (Index::FindBossOf(o.creature, place))
+                            {
+                                goal.bosses.emplace_back(place.instance, place.boss);
+                                goal.allBosses = true;
+                            }
+                            else if (CreatureTemplate const* t = sObjectMgr->GetCreatureTemplate(o.creature))
+                                goal.source = t->Name;
+                        }
+
             if (auto itr = itemStarter.find(questId); itr != itemStarter.end())
             {
                 Found found;
                 findItem(findItem, found, itr->second, 0);
                 step.itemStart = std::move(found.maps);
                 step.startsFromItem = true;
+                step.startItem = itr->second;
             }
 
             // Trade-ins: things handed over for gear or reputation, over and over or once.
@@ -905,7 +1046,7 @@ namespace Journal::QuestSteps
                     always.insert(data.id);
         }
         std::unordered_set<uint32> anytime; // quests someone starts whatever the date
-        for (auto const& [creature, questId] : *sObjectMgr->GetCreatureQuestRelationMap())
+        for (auto const& [creature, questId] : Quests::CreatureGivers())
         {
             Step& step = sData.steps[questId];
             step.startKind = 'C';
@@ -916,7 +1057,7 @@ namespace Journal::QuestSteps
             else
                 anytime.insert(questId);
         }
-        for (auto const& [object, questId] : *sObjectMgr->GetGOQuestRelationMap())
+        for (auto const& [object, questId] : Quests::ObjectGivers())
         {
             Step& step = sData.steps[questId];
             step.startKind = 'G';
@@ -938,6 +1079,20 @@ namespace Journal::QuestSteps
             sData.steps[questId].endEntry = object;
         }
 
+        auto contact = [](uint32 questId, std::unordered_map<uint32, std::unordered_set<uint32>> const& maps, uint32 entry)
+        {
+            if (auto itr = maps.find(entry); itr != maps.end())
+                sData.steps[questId].contacts.emplace_back(itr->second.begin(), itr->second.end());
+        };
+        for (auto const& [creature, questId] : Quests::CreatureGivers())
+            contact(questId, creatureMaps, Index::BaseCreature(creature));
+        for (auto const& [creature, questId] : *sObjectMgr->GetCreatureQuestInvolvedRelationMap())
+            contact(questId, creatureMaps, Index::BaseCreature(creature));
+        for (auto const& [object, questId] : Quests::ObjectGivers())
+            contact(questId, objectMaps, object);
+        for (auto const& [object, questId] : *sObjectMgr->GetGOQuestInvolvedRelationMap())
+            contact(questId, objectMaps, object);
+
         // The order they're offered in, whatever the container's.
         for (auto& [questId, next] : sData.next)
             std::sort(next.begin(), next.end());
@@ -952,13 +1107,6 @@ namespace Journal::QuestSteps
         if (Override const* o = OverrideOf(questId); o && o->map)
             return o->map;
         Step const& step = StepOf(questId);
-        auto on = [map](auto const* relations, uint32 quest, auto&& mapsOf)
-        {
-            for (auto const& [entry, id] : *relations)
-                if (id == quest && mapsOf(entry).count(map))
-                    return true;
-            return false;
-        };
         std::set<uint32> places;
         for (Goal const& goal : step.goals)
         {
@@ -975,21 +1123,44 @@ namespace Journal::QuestSteps
             return map;
 
         // Someone inside gives or takes it: it stays.
-        static std::unordered_map<uint32, std::unordered_set<uint32>> creatures, objects;
-        if (creatures.empty())
-        {
-            creatures = Index::CreatureMaps();
-            for (auto const& [spawnId, data] : sObjectMgr->GetAllGOData())
-                objects[data.id].insert(data.mapid);
-        }
-        auto creatureAt = [](uint32 entry) -> std::unordered_set<uint32> const& { return creatures[Index::BaseCreature(entry)]; };
-        auto objectAt = [](uint32 entry) -> std::unordered_set<uint32> const& { return objects[entry]; };
-        if (step.itemStart.count(map) || on(sObjectMgr->GetCreatureQuestRelationMap(), questId, creatureAt)
-            || on(sObjectMgr->GetCreatureQuestInvolvedRelationMap(), questId, creatureAt)
-            || on(sObjectMgr->GetGOQuestRelationMap(), questId, objectAt)
-            || on(sObjectMgr->GetGOQuestInvolvedRelationMap(), questId, objectAt))
+        if (step.itemStart.count(map) || std::any_of(step.contacts.begin(), step.contacts.end(),
+            [map](std::set<uint32> const& maps) { return maps.count(map) != 0; }))
             return map;
         return *places.begin();
+    }
+
+    std::map<uint32, uint32> SentTo(uint32 questId, uint32 listed)
+    {
+        std::map<uint32, uint32> out;
+        if (Override const* o = OverrideOf(questId); o && o->hide)
+            return out;
+        Step const& step = StepOf(questId);
+        for (Also const& a : ALSO)
+            if (a.quest == questId)
+                out.emplace(a.map, a.instance);
+        // Trade-ins stay with the instance they're listed under, and so does a scroll won at the
+        // Darkmoon Faire that sends you to a chest.
+        if (step.trade || questId == 7938 || questId == 7944)
+            return out;
+        // What's in one instance, then what's in either of two, unless one of those is on the way.
+        for (std::size_t size : { std::size_t(1), std::size_t(2) })
+            for (Goal const& goal : step.goals)
+                if (goal.maps.size() == size && (goal.kind != 'I' || goal.questItem) && OnlyInstances(goal.maps)
+                    && std::none_of(goal.maps.begin(), goal.maps.end(), [&](uint32 map) { return out.count(map) || map == listed; }))
+                    for (uint32 map : goal.maps)
+                        out.emplace(map, 0);
+        if (OnlyInstances(step.itemStart))
+            for (uint32 map : step.itemStart)
+                out.emplace(map, 0);
+        for (std::set<uint32> const& maps : step.contacts)
+            if (maps.size() == 1 && OnlyInstances(maps))
+                out.emplace(*maps.begin(), 0);
+        for (Goal const& goal : step.goals)
+            for (auto const& [instance, boss] : goal.bosses)
+                for (auto& [map, hint] : out)
+                    if (!hint && goal.maps.count(map))
+                        hint = instance;
+        return out;
     }
 
     void HandleSteps(Player* player, std::string const& req, std::vector<std::string_view> const& args)
@@ -1047,9 +1218,14 @@ namespace Journal::QuestSteps
                 for (auto const& [inst, key] : goal.bosses)
                     if (inst == instance || goal.bosses.size() == 1)
                         boss = { inst, int32(key) };
-                rows.push_back(Acore::StringFormat("O,{},{},{},{},{},{},{},{},{}", questId, goal.kind, goal.entry, goal.count,
-                    GoalInside(q, goal, shown.map, startsInside) ? 'i' : 'o', boss.first, boss.second, Escape(goal.name, 60),
-                    Escape(goal.source, 40)));
+                bool inside = GoalInside(q, goal, shown.map, startsInside);
+                rows.push_back(Acore::StringFormat("O,{},{},{},{},{},{},{},{},{},{}", questId, goal.kind, goal.entry, goal.count,
+                    inside ? 'i' : 'o', boss.first, boss.second, Escape(goal.name, 60),
+                    Escape(goal.source, 40), inside ? 0 : GoalElsewhere(questId, goal, shown.map)));
+                if (goal.allBosses)
+                    for (auto const& [inst, key] : goal.bosses)
+                        if (inst != boss.first || int32(key) != boss.second)
+                            rows.push_back(Acore::StringFormat("B,{},{},{}", questId, inst, key));
             }
             if (step.trade)
             {
@@ -1110,6 +1286,7 @@ namespace Journal::QuestSteps
             QuestState leadState = state;
             uint32 steps = 0;
             bool visit = false;
+            std::vector<uint32> through; // the other instances on the way, the last one first
             std::unordered_set<uint32> seen{ questId };
             while (leadState == QSTATE_PREREQ && steps < MAX_LINE)
             {
@@ -1123,14 +1300,23 @@ namespace Journal::QuestSteps
                 leadState = beforeState;
                 ++steps;
                 visit = visit || PartsOf(player, lead, shown.map).Any();
+                for (auto const& [map, other] : Index::InstancesOf(before))
+                    if (map != shown.map && std::find(through.begin(), through.end(), other) == through.end()
+                        && PartsOf(player, lead, map).Any())
+                        through.push_back(other);
             }
+            std::string way;
+            for (auto itr = through.rbegin(); itr != through.rend(); ++itr)
+                way += (way.empty() ? "" : "/") + std::to_string(*itr);
+            if (way.empty())
+                way = "-";
             uint32 leadId = lead->GetQuestId();
             if (known.count(leadId))
-                leads.push_back(Acore::StringFormat("L,{},{},{},{},{}", questId, leadId, steps, visit ? 1 : 0, uint32(leadState)));
+                leads.push_back(Acore::StringFormat("L,{},{},{},{},{},{}", questId, leadId, steps, visit ? 1 : 0, uint32(leadState), way));
             else
             {
                 Quests::Contact const giver = ContactFor(player, leadId, false);
-                leads.push_back(Acore::StringFormat("L,{},{},{},{},{},{},{},{},{}", questId, leadId, steps, visit ? 1 : 0, uint32(leadState),
+                leads.push_back(Acore::StringFormat("L,{},{},{},{},{},{},{},{},{},{}", questId, leadId, steps, visit ? 1 : 0, uint32(leadState), way,
                     Escape(lead->GetTitle(), 60), giver.kind, Escape(giver.name, 40), Escape(giver.where, 40)));
             }
         }
