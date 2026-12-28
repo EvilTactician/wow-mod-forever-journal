@@ -1837,7 +1837,6 @@ step("quests step by step", function ()
 	local asked = {}
 	for i = from + 1, #sent do local c = sent[i]:match("^(%u+)") asked[c] = (asked[c] or 0) + 1 end
 	assert(asked.QS == 1 and asked.QP == 1 and not asked.Q and not asked.QI, "the page asked more than its two answers")
-	assert(J.QuestNeedsBoss(6, 6) and J.QuestNeedsBoss(6, 3) and not J.QuestNeedsBoss(6, 100), "wrong bosses marked")
 	from = #sent
 	J.Show({ tab = "quests" })
 	tick(0.5)
@@ -1854,7 +1853,7 @@ step("quests step by step", function ()
 		tick(0.3)
 	end
 	open("Inside")
-	assert(textShown("The Unsent Letter") and textShown("^Drops from Edwin VanCleef$") and textShown("^Finish this inside$") and textShown("^Edwin VanCleef$") and textShown("Red Silk Bandana.*3/10")
+	assert(textShown("The Unsent Letter") and textShown("^Drops from Edwin VanCleef$") and textShown("^Finish this inside$") and textShown("^Edwin VanCleef$") and textShown("^For .*%. Drops the start of The Unsent Letter$") and textShown("Red Silk Bandana.*3/10")
 		and textShown("Defias Miner.*1/4") and textShown("^For .*Oh Brother")
 		and textShown("^Not picked up yet$"), "inside rows or counts missing")
 	open("Another run")

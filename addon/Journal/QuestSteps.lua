@@ -2,7 +2,7 @@
 -- hand in, which quest lines take another run, and the trade-ins, each under a box with its count
 -- (the plan itself is worked out in QuestPlan.lua). Clicking a quest opens its objectives, pay and
 -- rewards; nothing about those is asked before that. Also the short row of the same steps on the
--- Overview, and which bosses a quest needs (the gold skulls in the boss list).
+-- Overview.
 
 local J = Journal
 local Q = J.QUEST
@@ -20,7 +20,6 @@ local TICK = "Interface\\RaidFrame\\ReadyCheck-Ready"
 local BOX = "Interface\\Buttons\\UI-CheckBox-Up"
 local TAKE = "Interface\\GossipFrame\\AvailableQuestIcon"
 local HAND = "Interface\\GossipFrame\\ActiveQuestIcon"
-J.QUEST_SKULL = SKULL
 
 local STEPS = { "before", "inside", "handIn", "again", "trade" }
 local TITLES = { before = "Before", inside = "Inside", handIn = "Hand in", again = "Another run", trade = "Trade-ins" }
@@ -45,20 +44,12 @@ local function whoText(who)
 	return "|cffffd200" .. who.name .. "|r" .. (who.where ~= "" and (", " .. who.where) or "")
 end
 
--- Which bosses quests still need, for the boss list: as of the last plan worked out.
-local needed = {}
-function J.QuestNeedsBoss(instance, key) return needed[instance] and needed[instance][key] or false end
-
--- Works out the plan of the page's instance and tells the boss list.
+-- Works out the plan of the page's instance.
 function J.QuestPlanFor(ctx, done)
 	local st = ctx.status and ctx.status.inst == ctx.inst.id and ctx.status.value or nil
 	local reqs = st and st.requirements[ctx.variant.id]
 	J.LoadQuestPlan(ctx.inst, J.view.tier, ctx.bosses, reqs, function (plan)
-		if plan then
-			plan.lockedStage = J.IsLocked(ctx.variant) and ctx.variant.reqState or nil
-			needed[ctx.inst.id] = plan.bossNeeded
-			J.Fire("QUEST_PLAN", ctx.inst.id)
-		end
+		if plan then plan.lockedStage = J.IsLocked(ctx.variant) and ctx.variant.reqState or nil end
 		done(plan)
 	end, ctx.variant.players)
 end
@@ -808,8 +799,17 @@ function J.CreateQuestSteps(pane)
 						table.insert(what, g.goal.name .. (g.goal.count > 1 and (" " .. (g.goal.have or 0) .. "/" .. g.goal.count) or ""))
 					end
 				end
-				local sub = "For " .. table.concat(quests, ", ") .. (#what > 0 and (": " .. table.concat(what, ", ")) or "")
-				row({ icon = b.done and TICK or SKULL, iconSize = b.done and 14 or 22, quest = b.goals[1].quest, key = "b" .. b.boss,
+				local parts, starts = {}, {}
+				if #quests > 0 then
+					table.insert(parts, "For " .. table.concat(quests, ", ") .. (#what > 0 and (": " .. table.concat(what, ", ")) or ""))
+				end
+				for _, q in ipairs(b.drops) do table.insert(starts, q.name) end
+				if #starts > 0 then
+					table.insert(parts, "Drops the start of " .. table.concat(starts, ", "))
+					waiting = false
+				end
+				local sub = table.concat(parts, ". ")
+				row({ icon = b.done and TICK or SKULL, iconSize = b.done and 14 or 22, quest = b.goals[1] and b.goals[1].quest or b.drops[1], key = "b" .. b.boss,
 					name = bossName[b.boss] or "", color = (b.done or waiting) and GREY or nil, sub = sub,
 					right = waiting and not b.done and "Not picked up yet" or nil, tip = { bossName[b.boss] or "", sub } })
 			end

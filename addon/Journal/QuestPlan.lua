@@ -294,7 +294,6 @@ local function build(plan, prog, bosses, requirements, inTier, inst, players)
 		again = { lines = {} },
 		trade = { groups = {}, count = 0, ready = 0 },
 		later = {}, locked = {}, done = {},
-		bossNeeded = {},          -- boss key -> true while a quest still needs it
 		total = 0,
 	}
 
@@ -371,7 +370,12 @@ local function build(plan, prog, bosses, requirements, inTier, inst, players)
 		end
 	end
 
+	-- A boss to kill: goals, what quests need of it; drops, the quests an item of it starts.
 	local bossRows = {}
+	local function bossRow(key)
+		bossRows[key] = bossRows[key] or { boss = key, goals = {}, drops = {}, done = true }
+		return bossRows[key]
+	end
 	for _, id in ipairs(plan.order) do
 		local q, state, lead = plan.quests[id], states[id], leads[id]
 		local own = q.kind == 1 and inTier(q)
@@ -461,9 +465,9 @@ local function build(plan, prog, bosses, requirements, inTier, inst, players)
 			local canStart = state == Q.AVAILABLE or coming[id] == 3
 			if q.startIn and canStart then
 				add(out.inside.people, { who = q.giver, starts = true, after = after[id] })
-				-- What drops the item that starts it.
+				-- The bosses that drop the item that starts it.
 				for _, d in ipairs(q.drops or {}) do
-					if d.boss and d.instance == inst.id and order[d.boss] then out.bossNeeded[d.boss] = true end
+					if d.boss and d.instance == inst.id and order[d.boss] then table.insert(bossRow(d.boss).drops, q) end
 				end
 			end
 			for _, g in ipairs(q.goals) do
@@ -475,11 +479,7 @@ local function build(plan, prog, bosses, requirements, inTier, inst, players)
 					end
 					if #keys > 0 then
 						for _, key in ipairs(keys) do
-							local row = bossRows[key]
-							if not row then
-								row = { boss = key, goals = {}, done = true }
-								bossRows[key] = row
-							end
+							local row = bossRow(key)
 							table.insert(row.goals, { quest = q, goal = g, waiting = waiting and not (q.startIn and canStart) })
 							if not g.done then row.done = false end
 						end
@@ -552,12 +552,17 @@ local function build(plan, prog, bosses, requirements, inTier, inst, players)
 	end)
 
 	-- Bosses in the order of the boss list.
-	for key, row in pairs(bossRows) do
+	for _, row in pairs(bossRows) do
 		table.insert(out.inside.bosses, row)
-		if row.done then out.inside.done = out.inside.done + 1 else
+		-- One that only drops a quest is counted as that quest, to pick up.
+		if #row.goals == 0 then
+			row.done = false
+		elseif row.done then
+			out.inside.done = out.inside.done + 1
+		else
 			out.inside.left = out.inside.left + 1
-			out.bossNeeded[key] = true
 		end
+		if #row.drops > 0 then row.done = false end
 	end
 	table.sort(out.inside.bosses, function (a, b) return order[a.boss] < order[b.boss] end)
 
