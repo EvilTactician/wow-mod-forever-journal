@@ -58,12 +58,17 @@ Directory replaces [mod-npc-finder](https://github.com/buildthehomelab/wow-mod-n
 
 ## Screenshots
 
-<img width="1426" height="977" alt="A dungeon's quests: what to do before you go" src="screenshots/quests-before.png" />
+<img width="1425" height="967" alt="A dungeon's quests: what to do before you go" src="screenshots/quests-before.png" />
 <details>
 <summary>Click for more screenshots</summary>
-  <img width="1422" height="969" alt="What to do inside, with the bosses you need" src="screenshots/quests-inside.png" />
-  <img width="1424" height="984" alt="An opened quest with its whole chain" src="screenshots/quests-chain.png" />
-  <img width="1424" height="978" alt="Quest lines that take another run" src="screenshots/quests-another-run.png" />
+  <img width="1427" height="970" alt="What to bring along for quests given inside" src="screenshots/quests-before-bring.png" />
+  <img width="1428" height="979" alt="What to do inside, with the bosses you need" src="screenshots/quests-inside.png" />
+  <img width="1428" height="978" alt="What to collect, kill and find inside" src="screenshots/quests-inside-finish.png" />
+  <img width="1428" height="974" alt="Quest lines that take another run" src="screenshots/quests-another-run.png" />
+  <img width="1425" height="966" alt="Quests for a low level dungeon, with how to find their givers" src="screenshots/quests-before-low-level.png" />
+  <img width="1424" height="977" alt="An opened quest with its whole chain" src="screenshots/quests-chain.png" />
+  <img width="1429" height="969" alt="A dungeon's overview, with its map and quests at a glance" src="screenshots/overview.png" />
+  <img width="1424" height="975" alt="A boss's page" src="screenshots/boss.png" />
 
 </details>
 
