@@ -228,6 +228,7 @@ end
 
 local BAND, ROW, SUB = 21, 22, 14
 local BOX_HEIGHT = 46
+local CHAIN_LONG, CHAIN_SHOWN = 10, 8 -- a chain with more quests than this is folded, to about this many
 
 -- Fills a pane with the steps: view.frame to show or hide, view:Refresh(ctx).
 function J.CreateQuestSteps(pane)
@@ -308,6 +309,7 @@ function J.CreateQuestSteps(pane)
 		hl:SetVertexColor(1, 1, 1, 0.15)
 		hl:SetAllPoints(r)
 		r:SetScript("OnClick", function (self)
+			if self.onClick then self.onClick() return end
 			local q = self.quest
 			if not q then return end
 			if IsModifiedClick("CHATLINK") then
@@ -453,10 +455,10 @@ function J.CreateQuestSteps(pane)
 		if info and info.chain then chainOf(q, info) end
 	end
 
-	-- One line. o: indent, icon, iconSize, quest, key, level, name, color, sub, right, rightColor, button, onButton, red, tip.
+	-- One line. o: indent, icon, iconSize, quest, key, level, name, color, sub, right, rightColor, button, onButton, onClick, red, tip.
 	local function row(o)
 		local r = rows:Get()
-		r.quest, r.key, r.tip = o.quest, o.key or o.quest and o.quest.id, o.tip
+		r.quest, r.key, r.tip, r.onClick = o.quest, o.key or o.quest and o.quest.id, o.tip, o.onClick
 		r:ClearAllPoints()
 		r:SetPoint("TOPLEFT", c, "TOPLEFT", 0, -y)
 		r:SetWidth(width)
@@ -539,6 +541,15 @@ function J.CreateQuestSteps(pane)
 		return o
 	end
 
+	-- The part of a long chain to show: early on the later quests are folded away, further along the
+	-- earlier ones.
+	local function chainPart(n, current)
+		if n <= CHAIN_LONG then return 1, n end
+		current = current or n
+		if current <= n / 2 then return 1, math.max(CHAIN_SHOWN, current + 2) end
+		return math.min(n - CHAIN_SHOWN + 1, current - 2), n
+	end
+
 	-- A quest's whole chain: what's done, the one to do now with its way there, and the rest.
 	function chainOf(q, info)
 		local current
@@ -551,7 +562,22 @@ function J.CreateQuestSteps(pane)
 		fs:SetWidth(width - 62)
 		fs:SetText("|cffffd200The whole chain|r  " .. hex(GREY) .. plural(#info.chain, "quest", "quests") .. "|r")
 		y = y + fs:GetStringHeight() + 8
-		for i, part in ipairs(info.chain) do
+		local n = #info.chain
+		local first, last = chainPart(n, current)
+		local fold = "chain" .. q.id
+		local open = view.opened[fold]
+		local function more()
+			local count = n - (last - first + 1)
+			row({ indent = 44, icon = open and "Interface\\Buttons\\UI-MinusButton-Up" or "Interface\\Buttons\\UI-PlusButton-Up", color = BLUE,
+				name = open and "Show fewer quests" or ("Show " .. count .. " more " .. (count == 1 and "quest" or "quests")),
+				onClick = function ()
+					view.opened[fold] = not open or nil
+					view:Render()
+				end })
+		end
+		if first > 1 then more() end
+		for i = open and 1 or first, open and n or last do
+			local part = info.chain[i]
 			local done = part.state == Q.DONE
 			local o = { indent = 44, icon = done and TICK or BOX, iconSize = done and 14 or 18, color = GREY,
 				name = i .. ". " .. part.name .. (part.id == q.id and "  (this quest)" or "") }
@@ -573,7 +599,8 @@ function J.CreateQuestSteps(pane)
 			end
 			row(o)
 		end
-		if info.splits then row({ indent = 44, name = "Then it goes on as " .. info.splits .. " separate quests.", color = GREY }) end
+		if last < n then more() end
+		if info.splits and (open or last == n) then row({ indent = 44, name = "Then it goes on as " .. info.splits .. " separate quests.", color = GREY }) end
 		y = y + 6
 	end
 

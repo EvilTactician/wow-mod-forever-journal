@@ -501,6 +501,7 @@ local function serve(msg)
 		for r in stepStates:gmatch("[^;]+") do table.insert(rows, r) end
 		list("Q", req, args[3] .. ":77", rows)
 	elseif cmd == "QI" then
+		if longChain then list("Q", req, args[3], longChain) return end
 		list("Q", req, args[3], { "Q,166,0,22,14,8,2650,1800,C,234,The Defias Brotherhood,Gryan Stoutmantle,Westfall", "R,166,-,5193*1/2874*1",
 			"H,166,65,3,The First Part,C,Gryan Stoutmantle,Westfall", "H,166,132,0,The Second Part,C,Wiley the Black,Lakeshire",
 			"H,166,166,5,The Defias Brotherhood,C,Gryan Stoutmantle,Westfall", "H,166,0,2" })
@@ -1881,6 +1882,37 @@ step("quests step by step", function ()
 	step2.button.__scripts.OnClick(step2.button)
 	tick(0.3)
 	assert(sent[from + 1] and sent[from + 1]:match("^M:.*Q:132"), "the chain's Map button asked for something else")
+
+	-- A long chain is folded: its later quests early on, its earlier ones further along.
+	local function chainShown(done)
+		J.Fire("CACHE_RESET")
+		local rows = { "Q,166,0,22,14,8,2650,1800,C,234,The Defias Brotherhood,Gryan Stoutmantle,Westfall", "R,166,-,-" }
+		for i = 1, 16 do table.insert(rows, "H,166," .. (1000 + i) .. "," .. (i <= done and 3 or i == done + 1 and 0 or 5) .. ",Link " .. i .. ",C,Someone,Westfall") end
+		longChain = rows
+		J.Show({ tab = "loot" })
+		J.Show({ tab = "quests" })
+		tick(1)
+		local function click(text)
+			local b = find(function (f) return f.__kind == "Button" and type(rawget(f, "name")) == "table" and tostring(f.name.__text):find(text) and f:IsVisible() end)
+			assert(b, text .. " missing")
+			b.__scripts.OnClick(b)
+			tick(0.5)
+		end
+		if not textShown("The whole chain") then click("^The Defias Brotherhood") end
+		return click
+	end
+	local click = chainShown(0)
+	assert(textShown("^1%. Link 1$") and textShown("^8%. Link 8$") and not textShown("Link 9$") and not textShown("Link 16$"), "early on, the later quests aren't folded")
+	click("^Show 8 more quests$")
+	assert(textShown("^1%. Link 1$") and textShown("^16%. Link 16$"), "the later quests don't open")
+	click("^Show fewer quests$")
+	assert(not textShown("Link 16$"), "the later quests don't fold again")
+	click = chainShown(12)
+	assert(textShown("^16%. Link 16$") and textShown("^9%. Link 9$") and not textShown("Link 8$"), "further along, the earlier quests aren't folded")
+	click("^Show 8 more quests$")
+	assert(textShown("^1%. Link 1$") and textShown("^16%. Link 16$"), "the earlier quests don't open")
+	click("^Show fewer quests$")
+	longChain = nil
 
 	-- The quest log changing asks for the progress only; counts changing asks for nothing.
 	from = #sent
