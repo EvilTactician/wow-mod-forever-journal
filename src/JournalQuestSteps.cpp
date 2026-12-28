@@ -23,6 +23,7 @@
  *       only creature or object an item comes from, when that's no boss
  *       elsewhere: the other instance it's found in, 0 when that's out in the world
  *   B,<quest>,<instance>,<boss>      another boss the thing above takes
+ *   D,<quest>,<B boss|C creature|G object|M many>,<instance>,<boss>,<name>  what drops the item that starts it in here
  *   W,<quest>,<item>,<name>          a trade-in's only reward
  *   T,<quest>,<note>
  *   V,<quest>/<quest>/...            a line that takes more than one visit, in order
@@ -193,6 +194,8 @@ namespace Journal::QuestSteps
         };
         constexpr Note NOTES[] =
         {
+            { 1486, "In a hidden cave above the entrance: climb the hill behind it and drop down" },
+            { 1487, "In a hidden cave above the entrance: climb the hill behind it and drop down" },
             { 3801, "Only a ghost can talk to him: go while you're dead" },
             { 3802, "Only a ghost can talk to him: go while you're dead" },
             { 10900, "Inside the Slave Pens, on Heroic" },
@@ -220,6 +223,9 @@ namespace Journal::QuestSteps
             std::set<uint32> itemStart; // where the item starting it is found
             bool startsFromItem = false;
             uint32 startItem = 0;
+            std::vector<std::pair<uint32, uint32>> startBosses; // (instance, boss) that item drops from
+            std::map<uint32, std::set<uint32>> startOthers;     // map -> what else has it there
+            uint32 startSummoned = 0;                           // the only one that has it, when nothing spawns it
             std::set<uint32> events;    // the world events everyone who starts it is only there for
             char startKind = '-';       // who the database says starts and takes it, spawned or not
             char endKind = '-';
@@ -449,6 +455,39 @@ namespace Journal::QuestSteps
                     c.where = place.name;
             }
             return c;
+        }
+
+        // What drops the item that starts a quest on an instance's map: each boss when it's up to
+        // three of them, the one creature or object, or many.
+        void AppendDrops(uint32 questId, Step const& step, uint32 map, std::vector<std::string>& rows)
+        {
+            std::set<uint32> others;
+            if (auto itr = step.startOthers.find(map); itr != step.startOthers.end())
+                for (uint32 entry : itr->second)
+                    others.insert(entry & OBJECT_BIT ? entry : Index::BaseCreature(entry));
+            if (step.startSummoned)
+                others.insert(step.startSummoned);
+            if (!step.startBosses.empty() && step.startBosses.size() <= 3 && others.size() <= 2)
+            {
+                for (auto const& [instance, boss] : step.startBosses)
+                    rows.push_back(Acore::StringFormat("D,{},B,{},{},-", questId, instance, boss));
+                return;
+            }
+            if (step.startBosses.empty() && others.empty())
+                return;
+            if (!step.startBosses.empty() || others.size() > 1)
+            {
+                rows.push_back(Acore::StringFormat("D,{},M,0,-1,-", questId));
+                return;
+            }
+            uint32 entry = *others.begin();
+            if (entry & OBJECT_BIT)
+            {
+                if (GameObjectTemplate const* t = sObjectMgr->GetGameObjectTemplate(entry & ~OBJECT_BIT))
+                    rows.push_back(Acore::StringFormat("D,{},G,0,-1,{}", questId, Escape(t->name, 40)));
+            }
+            else if (CreatureTemplate const* t = sObjectMgr->GetCreatureTemplate(entry))
+                rows.push_back(Acore::StringFormat("D,{},C,0,-1,{}", questId, Escape(t->Name, 40)));
         }
 
         // Whether the world event a quest belongs to is on; true for any other quest.
@@ -830,6 +869,7 @@ namespace Journal::QuestSteps
             std::set<uint32> maps;
             std::set<std::pair<uint32, uint32>> bosses;
             std::map<uint32, std::set<uint32>> others; // map -> what has it there that's no boss
+            std::set<uint32> unplaced;                 // creatures nothing spawns (summoned ones)
         };
         auto addCreature = [&](Found& found, uint32 creature)
         {
@@ -843,6 +883,8 @@ namespace Journal::QuestSteps
             else if (itr != creatureMaps.end())
                 for (uint32 map : itr->second)
                     found.others[map].insert(creature);
+            else
+                found.unplaced.insert(Index::BaseCreature(creature));
         };
         auto addObject = [&](Found& found, uint32 object)
         {
@@ -995,7 +1037,7 @@ namespace Journal::QuestSteps
                 goal.entry = item;
                 goal.count = std::max<uint32>(q->RequiredItemCount[i], 1);
                 goal.name = proto->Name1;
-                goal.questItem = proto->Class == ITEM_CLASS_QUEST;
+                goal.questItem = proto->Class == ITEM_CLASS_QUEST || proto->Bonding == BIND_QUEST_ITEM;
                 Found found;
                 findItem(findItem, found, item, 0);
                 goal.bosses = onlyBosses(found, goal.count);
@@ -1044,6 +1086,13 @@ namespace Journal::QuestSteps
             {
                 Found found;
                 findItem(findItem, found, itr->second, 0);
+                step.startBosses = onlyBosses(found, 1);
+                if (step.startBosses.empty() && !found.bosses.empty())
+                    step.startBosses.assign(found.bosses.begin(), found.bosses.end());
+                step.startOthers = std::move(found.others);
+                // Only something summoned has it: wherever the quest starts.
+                if (found.bosses.empty() && step.startOthers.empty() && found.unplaced.size() == 1)
+                    step.startSummoned = *found.unplaced.begin();
                 step.itemStart = std::move(found.maps);
                 step.startsFromItem = true;
                 step.startItem = itr->second;
@@ -1265,6 +1314,9 @@ namespace Journal::QuestSteps
             rows.push_back(Acore::StringFormat("G,{},{},{},{},{}", questId, giver.kind, giver.entry, Escape(giver.name, 40), Escape(giver.where, 40)));
             if (ender.kind != giver.kind || ender.entry != giver.entry)
                 rows.push_back(Acore::StringFormat("E,{},{},{},{},{}", questId, ender.kind, ender.entry, Escape(ender.name, 40), Escape(ender.where, 40)));
+
+            if (startsInside && giver.kind == 'I')
+                AppendDrops(questId, step, shown.map, rows);
 
             for (Goal const& goal : step.goals)
             {

@@ -111,14 +111,6 @@ local function makeBossRow()
 	b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	b.text:SetPoint("LEFT", b.badge, "RIGHT", 6, 0)
 	b.text:SetPoint("RIGHT", b.check, "LEFT", -4, 0)
-	-- A quest still needs it.
-	b.quest = CreateFrame("Frame", nil, b)
-	b.quest:SetSize(20, 20)
-	b.quest:SetPoint("RIGHT", b, "RIGHT", -4, 0)
-	b.quest.icon = b.quest:CreateTexture(nil, "OVERLAY")
-	b.quest.icon:SetAllPoints(b.quest)
-	b.quest.icon:SetTexture(J.QUEST_SKULL)
-	b.quest:EnableMouse(false)
 	b.text:SetJustifyH("LEFT")
 	b.selected = b:CreateTexture(nil, "BORDER")
 	b.selected:SetTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
@@ -279,7 +271,6 @@ local function layoutBosses(inst, bosses, variant, st)
 			local killed = J.Killed(st, variant, boss)
 			if killed then killedCount = killedCount + 1 end
 			setShown(b.check, killed)
-			setShown(b.quest, not killed and J.QuestNeedsBoss(inst.id, boss.key))
 			if killed then b.text:SetTextColor(0.6, 0.6, 0.6) else b.text:SetTextColor(1, 1, 1) end
 			setShown(b.selected, J.view.boss == boss.key)
 			y = y + BOSS_ROW
@@ -349,16 +340,10 @@ function page:Refresh()
 			ctx.status = { inst = inst.id, value = st }
 			ctx.killed, ctx.total = layoutBosses(inst, bosses, variant, st)
 			J.Fire("STATUS", st)
-			-- For the skulls, whichever tab is open.
-			J.QuestPlanFor(ctx, function () end)
 		end)
 	end)
 end
 
-J.On("QUEST_PLAN", function (id)
-	if not page:IsShown() or not ctx.inst or ctx.inst.id ~= id or not ctx.bosses then return end
-	layoutBosses(ctx.inst, ctx.bosses, ctx.variant, ctx.status and ctx.status.inst == id and ctx.status.value or nil)
-end)
 J.On("STATUS_STALE", function () if page:IsVisible() then page:Refresh() end end)
 J.On("ITEM_INFO", function () if page:IsVisible() then refreshPane() end end)
 
