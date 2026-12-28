@@ -204,6 +204,7 @@ namespace Journal::Index
             std::unordered_multimap<uint32, std::size_t> byMap;
             std::unordered_map<uint32, Giver> givers;            // quest -> who starts it
             std::unordered_map<uint32, uint32> questMaps;        // quest -> the map of the instance it's listed under
+            std::unordered_set<uint32> movedQuests;              // quests listed under another instance than they're filed under
             std::unordered_map<uint32, std::vector<std::pair<char, uint32>>> itemSources; // entry item -> Q quest / D, V creature
             std::unordered_map<uint32, Giver> creatureSpots;     // source creatures: their first spawn
             std::unordered_map<uint32, uint32> baseOf;           // difficulty entry -> base entry
@@ -712,6 +713,11 @@ namespace Journal::Index
         {
             { 249, 0, 'I', { 16309 }, false, true, "" },                    // Drakefire Amulet
             { 533, 0, 'Q', { 9121, 9122, 9123 }, false, true, "" },         // The Dread Citadel - Naxxramas
+            { 550, -1, 'I', { 31704 }, false, true, "" },                   // The Tempest Key
+            { 550, -1, 'Q', { 10888 }, false, true, "" },                   // Trial of the Naaru: Magtheridon
+            { 548, -1, 'Q', { 10901 }, false, true, "" },                   // The Cudgel of Kar'desh
+            { 534, -1, 'Q', { 10445 }, false, true, "" },                   // The Vials of Eternity
+            { 564, -1, 'I', { 32649, 32757 }, false, true, "" },            // Medallion of Karabor, or the blessed one
             { 469, -1, 'Q', { 7761 }, true, false, "the Orb of Command in Blackrock Mountain takes you in" },
             { 409, -1, 'Q', { 7848, 7487 }, true, false, "Lothos Riftwaker in Blackrock Mountain takes you in" },
         };
@@ -874,7 +880,7 @@ namespace Journal::Index
                 }
                 uint32 questLevel = 0;
                 for (uint32 questId : inst.quests)
-                    if (Quest const* q = sObjectMgr->GetQuestTemplate(questId))
+                    if (Quest const* q = sObjectMgr->GetQuestTemplate(questId); q && !sData.movedQuests.count(questId))
                         if (q->GetZoneOrSort() >= 0 && q->GetType() != QUEST_TYPE_HEROIC && !q->IsRepeatable()
                             && !q->IsDailyOrWeekly() && q->GetMinLevel() <= lastHi)
                             questLevel = std::max(questLevel, q->GetMinLevel());
@@ -1018,23 +1024,14 @@ namespace Journal::Index
 
         void BuildQuests()
         {
-            // Where each creature lives: the maps it is spawned on, plus the journal's own creatures
-            // (bosses are often summoned, not spawned).
-            std::unordered_map<uint32, std::unordered_set<uint32>> creatureMaps;
-            for (auto const& [spawnId, data] : sObjectMgr->GetAllCreatureData())
-                creatureMaps[BaseEntry(data.id)].insert(data.mapid);
+            std::unordered_map<uint32, std::unordered_set<uint32>> creatureMaps = CreatureMaps();
 
             // creature -> the instance it's a boss of
             std::unordered_map<uint32, std::size_t> bossInstance;
             for (std::size_t i = 0; i < sData.instances.size(); ++i)
                 for (Boss const& b : sData.instances[i].bosses)
                     for (uint32 c : b.creatures)
-                    {
-                        creatureMaps[c].insert(sData.instances[i].map);
                         bossInstance.emplace(c, i);
-                        for (uint32 s : Abilities::Summons(c))
-                            creatureMaps[BaseEntry(s)].insert(sData.instances[i].map);
-                    }
 
             std::unordered_map<uint32, std::unordered_set<uint32>> objectMaps;
             for (auto const& [spawnId, data] : sObjectMgr->GetAllGOData())
@@ -1196,6 +1193,12 @@ namespace Journal::Index
                             map = drop->second;
                 if (map < 0)
                     continue;
+                // Filed under one instance, played in another.
+                if (uint32 better = QuestSteps::BetterMap(quest, uint32(map)); better != uint32(map) && sData.journalMaps.count(better))
+                {
+                    map = better;
+                    sData.movedQuests.insert(questId);
+                }
 
                 // Which instance on the map: the one whose boss it names, a raid quest to the raid,
                 // anything else to the dungeon.
@@ -1697,6 +1700,28 @@ namespace Journal::Index
         return true;
     }
 
+    uint32 BaseCreature(uint32 entry)
+    {
+        return BaseEntry(entry);
+    }
+
+    std::unordered_map<uint32, std::unordered_set<uint32>> CreatureMaps()
+    {
+        std::unordered_map<uint32, std::unordered_set<uint32>> maps;
+        for (auto const& [spawnId, data] : sObjectMgr->GetAllCreatureData())
+            maps[BaseEntry(data.id)].insert(data.mapid);
+        // Bosses are often summoned, not spawned.
+        for (Instance const& inst : sData.instances)
+            for (Boss const& b : inst.bosses)
+                for (uint32 c : b.creatures)
+                {
+                    maps[c].insert(inst.map);
+                    for (uint32 s : Abilities::Summons(c))
+                        maps[BaseEntry(s)].insert(inst.map);
+                }
+        return maps;
+    }
+
     // ---- build ----------------------------------------------------------------------------------
 
     void Build()
@@ -1777,6 +1802,7 @@ namespace Journal::Index
         Loot::BuildTokens();
 
         PlaceEntrances();
+        QuestSteps::Gather();
         BuildQuests();
         BuildLevels();
         BuildRequirementSources();
@@ -2152,7 +2178,8 @@ namespace Journal::Index
                     ItemTemplate const* proto = sObjectMgr->GetItemTemplate(extra.ids.front());
                     if (!proto)
                         continue;
-                    bool have = player->HasItemCount(proto->ItemId, 1, true);
+                    // mod-individual-progression only looks in the bags, not in the bank.
+                    bool have = std::any_of(extra.ids.begin(), extra.ids.end(), [player](uint32 id) { return player->HasItemCount(id); });
                     AppendRequirement(player, *inst, v, 'I', proto->ItemId, have, proto->Name1, extra.optional, extra.note, rows);
                     continue;
                 }
@@ -2283,6 +2310,66 @@ namespace Journal::Index
         Send(player, Acore::StringFormat("LR:{}:{}:{}:{}:{}", req, inst->id, all ? std::string("all") : std::to_string(bossKey), v->id, rows.size()));
         SendRows(player, "LD:" + req, rows);
         Send(player, "LE:" + req);
+    }
+
+    bool QuestsFor(Player* player, uint32 instance, uint32& map, std::vector<uint32>& quests)
+    {
+        auto itr = sData.byId.find(instance);
+        if (itr == sData.byId.end())
+            return false;
+        Instance const& inst = sData.instances[itr->second];
+        map = inst.map;
+        std::unordered_set<uint32> listed(inst.quests.begin(), inst.quests.end());
+        for (uint32 questId : inst.quests)
+        {
+            Quest const* q = sObjectMgr->GetQuestTemplate(questId);
+            if (!q || !Quests::Visible(player, q))
+                continue;
+            // One version of a quest (one per faction, say): the one the player is shown.
+            if (uint32 shown = Quests::ShownVersion(player, questId); shown != questId && listed.count(shown))
+                continue;
+            quests.push_back(questId);
+        }
+        return true;
+    }
+
+    std::vector<uint32> EntryQuests(Player* player, uint32 instance)
+    {
+        std::vector<uint32> out;
+        auto itr = sData.byId.find(instance);
+        if (itr == sData.byId.end())
+            return out;
+        Instance const& inst = sData.instances[itr->second];
+        auto add = [&](uint32 questId)
+        {
+            if (std::find(out.begin(), out.end(), questId) == out.end())
+                out.push_back(questId);
+        };
+        TeamId team = player->GetTeamId(true);
+        for (Variant const& v : inst.variants)
+            if (DungeonProgressionRequirements const* access = sObjectMgr->GetAccessRequirement(inst.map, Difficulty(v.difficulty)))
+                for (ProgressionRequirement const* quest : access->quests)
+                    if (quest->faction == TEAM_NEUTRAL || quest->faction == team)
+                        add(quest->id);
+        for (ExtraRequirement const& extra : EXTRA_REQUIREMENTS)
+        {
+            if (extra.map != inst.map || extra.kind != 'Q' || extra.optional
+                || (extra.needsProgression && !GetConfig().progressionEnabled))
+                continue;
+            for (uint32 questId : extra.ids)
+                if (Quest const* q = sObjectMgr->GetQuestTemplate(questId); q && player->SatisfyQuestRace(q, false))
+                {
+                    add(Quests::ShownVersion(player, questId));
+                    break;
+                }
+        }
+        return out;
+    }
+
+    void SendPin(Player* player, std::string const& req, uint32 map, float x, float y, uint32 zone, std::string const& name)
+    {
+        SendPoi(player, map, x, y, name);
+        Send(player, "M:" + req + ":ok:" + Escape(WhereText(player, map, x, y, zone), 120));
     }
 
     // ---- Q: quests for an instance, with the player's status ------------------------------------
@@ -2451,7 +2538,8 @@ namespace Journal::Index
 
     // ---- M: a map flag on an entrance or a quest giver ------------------------------------------
     //
-    // M:<req>:E:<instance>, M:<req>:Q:<quest> or M:<req>:C:<creature of a "To enter" pointer>
+    // M:<req>:E:<instance>, M:<req>:Q:<quest>, M:<req>:T:<quest> (who takes it) or
+    // M:<req>:C:<creature of a "To enter" pointer>
     //   -> M:<req>:ok:<where>, or ERR:<req>:none
     void HandleMapPin(Player* player, std::string const& req, std::vector<std::string_view> const& args)
     {
@@ -2495,6 +2583,11 @@ namespace Journal::Index
             Giver const& g = itr->second;
             SendPoi(player, g.map, g.x, g.y, g.name);
             Send(player, "M:" + req + ":ok:" + Escape(WhereText(player, g.map, g.x, g.y, g.zone), 120));
+            return;
+        }
+        if (args[2] == "T")
+        {
+            QuestSteps::HandleMapPin(player, req, id);
             return;
         }
         if (args[2] == "C")

@@ -34,6 +34,8 @@
 #include <array>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 class Player;
@@ -69,6 +71,7 @@ namespace Journal
         HELLO_LIVE        = 0x800, // T: coins in hand and Black Market auctions for a collectible
         HELLO_QUEST_LINKS = 0x1000, // I: the heading a quest is under; S rows: where a quest's chain starts
         HELLO_QUEST_DROPS = 0x2000, // UQ: a creature's chances to drop items quests ask for (tooltips)
+        HELLO_QUEST_STEPS = 0x4000, // QS, QP, QI: an instance's quests by when they're done (before, inside, after)
     };
 
     // What the addon can do, sent as HELLO's second field.
@@ -127,6 +130,9 @@ namespace Journal
         QSTATE_PREREQ     = 5, // an earlier quest of the chain first
         QSTATE_LOCKED     = 6, // anything else: reputation, skill, exclusive group, daily done...
         QSTATE_ERA        = 7, // the character's mod-individual-progression era hasn't reached it
+        // QP answers only (the rest say QSTATE_LOCKED):
+        QSTATE_REPUTATION = 8, // more reputation first
+        QSTATE_SKILL      = 9, // a higher profession skill first
     };
 
     struct Config
@@ -258,6 +264,23 @@ namespace Journal
 
         // The map of the journal instance a quest is listed under, 0 when it isn't.
         uint32 QuestMap(uint32 questId);
+
+        // A difficulty entry's normal creature, any other creature itself.
+        uint32 BaseCreature(uint32 entry);
+
+        // The maps each creature is met on: its spawns, and the instances whose bosses it is one of
+        // or is summoned by.
+        std::unordered_map<uint32, std::unordered_set<uint32>> CreatureMaps();
+
+        // The quests an instance lists for the player (the race, class and versions they're shown),
+        // and its map; false when there's no such instance.
+        bool QuestsFor(Player* player, uint32 instance, uint32& map, std::vector<uint32>& quests);
+
+        // The quests that let the player into an instance (not shortcuts), done or not.
+        std::vector<uint32> EntryQuests(Player* player, uint32 instance);
+
+        // A red flag on a spot and "M:<req>:ok:<where>".
+        void SendPin(Player* player, std::string const& req, uint32 map, float x, float y, uint32 zone, std::string const& name);
     }
 
     // ---- JournalLoot.cpp: loot tables and drop chances ------------------------------------------
@@ -416,6 +439,31 @@ namespace Journal
         // The same for the player: a giver their faction can talk to, one on their continent first.
         bool GiverFor(Player* player, uint32 questId, char& kind, uint32& entry, std::string& giver, std::string& where);
 
+        // Someone or something that starts or takes a quest, and where.
+        struct Contact
+        {
+            char kind = '-';     // C creature, G gameobject, I item, - nobody known
+            uint32 entry = 0;
+            std::string name;
+            bool placed = false; // it has a spawn: map, x, y and zone (0 in instances) are set
+            uint32 map = 0;
+            float x = 0.0f;
+            float y = 0.0f;
+            uint32 zone = 0;
+            std::string where;   // the zone's or instance's name
+        };
+
+        // Who the player gets a quest from and hands it in to (one their faction can talk to first).
+        Contact StarterFor(Player* player, uint32 questId);
+        Contact EnderFor(Player* player, uint32 questId);
+
+        // How far the player is with a quest; a quest that can't be done any more (a breadcrumb gone
+        // past, a giver that left) is QSTATE_LOCKED.
+        QuestState StateFor(Player* player, Quest const* quest);
+
+        // The quest before a quest, for the player where there is one per faction; 0 for the first.
+        uint32 PreviousFor(Player* player, Quest const* quest);
+
         // Whether the player is shown a quest: their race and class, and someone they can talk to
         // gives it (a quest any race may do stays with the faction of its givers). Game masters see all.
         bool Visible(Player* player, Quest const* quest);
@@ -423,6 +471,29 @@ namespace Journal
         // The quest log group a zone is listed in: 'E', 'K', 'O', 'N' for the continents (the blood
         // elf and draenei zones with their quest log's), 'D', 'R', 'B' for instances, 'X' else.
         char GroupOfZone(uint32 zoneId);
+    }
+
+    // ---- JournalQuestSteps.cpp: an instance's quests by when they're done -----------------------
+
+    namespace QuestSteps
+    {
+        // Where everything quests ask for is found. After the bosses and their abilities are read,
+        // before the quests are put under their instances (BetterMap).
+        void Gather();
+
+        // The instance map a quest really plays on, when it's filed under another one: the daily
+        // for the Botanica's last boss under Tempest Keep. map itself otherwise.
+        uint32 BetterMap(Quest const* quest, uint32 map);
+
+        // QS:<req>:<instance> -> QR, QD rows, QE: the quests, who starts and takes them, what they
+        // ask for and where. Only changes with the character's race, class and professions.
+        void HandleSteps(Player* player, std::string const& req, std::vector<std::string_view> const& args);
+        // QP:<req>:<instance> -> QR, QD rows, QE: how far the player is with each.
+        void HandleProgress(Player* player, std::string const& req, std::vector<std::string_view> const& args);
+        // QI:<req>:<quest> -> QR, QD rows (Q/R/S), QE: one quest's rewards and pay.
+        void HandleInfo(Player* player, std::string const& req, std::vector<std::string_view> const& args);
+        // M:<req>:T:<quest>: a red flag on who takes the quest.
+        void HandleMapPin(Player* player, std::string const& req, uint32 questId);
     }
 
     // ---- JournalDirectory.cpp: the town directory ----------------------------------------------

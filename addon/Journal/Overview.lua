@@ -51,6 +51,9 @@ local cards = J.CreatePool(function ()
 	return card
 end)
 
+local chips = J.CreateQuestChips(c)
+chips.frame:Hide()
+
 local floorOf = {} -- instance id -> the floor its map was last on, this session
 local mapView = J.CreateMapView(c, function (floor)
 	if J.ctx and J.ctx.inst then floorOf[J.ctx.inst.id] = floor end
@@ -65,6 +68,7 @@ local function reset()
 	icons:Reset()
 	buttons:Reset()
 	cards:Reset()
+	chips.frame:Hide()
 	mapView:Hide()
 	y, left = 4, 0
 	width = math.max(200, scroll:GetWidth() - 8)
@@ -306,9 +310,33 @@ local function wingLines(inst)
 	end
 end
 
-local function questSummary(inst)
-	local mine = serial
+local function questSummary(ctx)
+	local inst, mine = ctx.inst, serial
 	heading("Quests")
+	if J.Has(J.HELLO_QUEST_STEPS) then
+		-- The steps of the Quests tab with their counts, and what's next.
+		chips.frame:ClearAllPoints()
+		chips.frame:SetPoint("TOPLEFT", c, "TOPLEFT", 4 + left, -y)
+		chips:Set(nil, width)
+		chips.frame:Show()
+		local chipsWidth = width
+		y = y + J.QUEST_CHIPS_HEIGHT + 5
+		local line = text(" ", GameFontHighlightSmall, nil, 0, 4)
+		J.QuestPlanFor(ctx, function (plan)
+			if mine ~= serial then return end
+			if not plan then line:SetText("The quests couldn't be loaded.") return end
+			if plan.total == 0 and plan.trade.count == 0 and #plan.before.entry == 0 and not plan.lockedStage then
+				chips.frame:Hide()
+				line:SetText("No quests for you here.")
+				line:SetPoint("TOPLEFT", chips.frame, "TOPLEFT", 0, 0)
+				return
+			end
+			chips:Set(plan, chipsWidth)
+			local words = J.QuestNextWords(plan)
+			line:SetText(words and ("|cffffd200Next:|r " .. words) or "|cff9d9d9dNothing left to do here for now.|r")
+		end)
+		return
+	end
 	local questLine = text("Loading...", GameFontHighlight, GREY)
 	J.LoadQuests(inst, function (quests)
 		if not quests or mine ~= serial then return end
@@ -371,7 +399,7 @@ local function instanceOverview(ctx)
 		toEnter(ctx, st)
 		entrance(inst)
 		wingLines(inst)
-		questSummary(inst)
+		questSummary(ctx)
 		return
 	end
 
@@ -404,10 +432,10 @@ local function instanceOverview(ctx)
 	if #inst.wings > 0 then
 		width, y = full, math.max(bottom, column) + 10
 		wingCards(inst)
-		questSummary(inst)
+		questSummary(ctx)
 	else
 		width, y = mapWidth, bottom + 2
-		questSummary(inst)
+		questSummary(ctx)
 		width, y = full, math.max(y, column)
 	end
 end
@@ -506,6 +534,9 @@ function pane:Refresh(ctx)
 	scroll:SetContentHeight(y)
 end
 
-J.On("STATUS", function () if pane:IsShown() and J.ctx then pane:Refresh(J.ctx) end end)
+J.On("STATUS", function () if pane:IsVisible() and J.ctx then pane:Refresh(J.ctx) end end)
+J.On("QUESTS_STALE", function ()
+	if pane:IsVisible() and J.ctx and J.ctx.inst and not J.ctx.boss and J.Has(J.HELLO_QUEST_STEPS) then pane:Refresh(J.ctx) end
+end)
 
 J.RegisterPane("overview", pane)

@@ -327,6 +327,8 @@ namespace Journal
                 flags |= HELLO_QUESTS | HELLO_QUEST_LINKS;
             if (sConfig.questDrops)
                 flags |= HELLO_QUEST_DROPS;
+            if (sConfig.quests)
+                flags |= HELLO_QUEST_STEPS;
             if (Directory::Ready())
                 flags |= HELLO_DIRECTORY;
             if (Lore::Ready())
@@ -361,7 +363,7 @@ namespace Journal
             if (command == "O")
                 return 2.0f;
             // Every heading, and the longest headings' quests.
-            if (command == "G" || command == "Z")
+            if (command == "G" || command == "Z" || command == "QS")
                 return 4.0f;
             if (command == "L" || command == "Q" || command == "F" || command == "K" || command == "X" || command == "N" || command == "Y" || command == "P")
                 return 2.0f;
@@ -512,6 +514,12 @@ namespace Journal
                 Index::HandleQuests(player, req, args);
             else if (command == "QD")
                 Index::HandleQuestDetail(player, req, args);
+            else if (command == "QS" && sConfig.quests)
+                QuestSteps::HandleSteps(player, req, args);
+            else if (command == "QP" && sConfig.quests)
+                QuestSteps::HandleProgress(player, req, args);
+            else if (command == "QI" && sConfig.quests)
+                QuestSteps::HandleInfo(player, req, args);
             else if (command == "H")
                 Index::HandleHere(player, req);
             else if (command == "M" && args.size() > 2 && args[2] == "N" && Directory::Ready())

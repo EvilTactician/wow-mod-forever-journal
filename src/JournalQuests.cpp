@@ -255,6 +255,7 @@ namespace Journal::Quests
             Spot spot;
             uint32 giverFaction = 0;
             std::vector<GiverOption> others; // the other creatures that give it (one per faction, say)
+            std::vector<GiverOption> enders; // who takes it when it's done
             uint8 era = 0;
             uint8 eraEnd = 255;    // the state its giver goes away at
             uint8 step = 0;        // quests before it in its chain
@@ -533,17 +534,17 @@ namespace Journal::Quests
             return entry && entry->Instanceable() && entry->GetEntrancePos(entrance, x, y) ? uint32(entrance) : map;
         }
 
-        // The giver to show the player: one their faction can talk to, one on their continent first.
-        GiverOption PickGiver(Player* player, Entry const& e)
+        // Of several, the one to show the player: one their faction can talk to, one on their
+        // continent first.
+        GiverOption PickOf(Player* player, GiverOption best, std::vector<GiverOption> const& others)
         {
-            GiverOption best{ e.giverKind, e.giverEntry, e.giver, e.spot, e.giverFaction };
-            if (e.others.empty())
+            if (others.empty())
                 return best;
             uint32 continent = ContinentOf(player->GetMapId());
             auto here = [&](GiverOption const& g) { return g.spot.placed && ContinentOf(g.spot.map) == continent; };
             bool bestFriendly = Friendly(player, best.faction);
             bool bestHere = here(best);
-            for (GiverOption const& g : e.others)
+            for (GiverOption const& g : others)
             {
                 bool friendly = Friendly(player, g.faction);
                 bool near = here(g);
@@ -555,6 +556,12 @@ namespace Journal::Quests
                 }
             }
             return best;
+        }
+
+        // The giver to show the player.
+        GiverOption PickGiver(Player* player, Entry const& e)
+        {
+            return PickOf(player, { e.giverKind, e.giverEntry, e.giver, e.spot, e.giverFaction }, e.others);
         }
 
         // A quest open to every race that only creatures hostile to the player hand out (their
@@ -581,8 +588,37 @@ namespace Journal::Quests
                 && !HostileOnly(player, q));
         }
 
-        // Where a chain starts for the player: back through the quests before it, taking the one
-        // they can do where a chain has a start per faction (Deliana's or Mokvar's).
+        // The quest before a quest, taking the one the player can do where there is one per faction
+        // (Deliana's or Mokvar's).
+        uint32 ParentFor(Player* player, Quest const* cur)
+        {
+            if (cur->GetPrevQuestId() > 0)
+                return uint32(cur->GetPrevQuestId());
+            uint32 parent = 0;
+            for (uint32 id : cur->prevChainQuests)
+            {
+                Quest const* before = sObjectMgr->GetQuestTemplate(id);
+                if (!before)
+                    continue;
+                if (!parent)
+                    parent = id;
+                if (CanSee(player, before))
+                    return id;
+            }
+            // The ones that open it together (the four tests of skulls): one still to do first.
+            if (!parent)
+                for (int32 id : cur->prevQuests)
+                {
+                    Quest const* before = id > 0 ? sObjectMgr->GetQuestTemplate(uint32(id)) : nullptr;
+                    if (!before || !CanSee(player, before))
+                        continue;
+                    if (!parent || player->IsQuestRewarded(parent))
+                        parent = uint32(id);
+                }
+            return parent;
+        }
+
+        // Where a chain starts for the player: back through the quests before it.
         uint32 FirstFor(Player* player, uint32 questId)
         {
             uint32 root = questId;
@@ -592,23 +628,7 @@ namespace Journal::Quests
                 Quest const* cur = sObjectMgr->GetQuestTemplate(root);
                 if (!cur)
                     break;
-                uint32 parent = 0;
-                if (cur->GetPrevQuestId() > 0)
-                    parent = uint32(cur->GetPrevQuestId());
-                else
-                    for (uint32 id : cur->prevChainQuests)
-                    {
-                        Quest const* before = sObjectMgr->GetQuestTemplate(id);
-                        if (!before)
-                            continue;
-                        if (!parent)
-                            parent = id;
-                        if (CanSee(player, before))
-                        {
-                            parent = id;
-                            break;
-                        }
-                    }
+                uint32 parent = ParentFor(player, cur);
                 if (!parent || !seen.insert(parent).second || !sObjectMgr->GetQuestTemplate(parent))
                     break;
                 root = parent;
@@ -652,6 +672,11 @@ namespace Journal::Quests
             return WhereOf(e.spot, heading);
         }
 
+        Contact ContactOf(GiverOption const& g)
+        {
+            return { g.kind, g.entry, g.name, g.spot.placed, g.spot.map, g.spot.x, g.spot.y, g.spot.zone, WhereOf(g.spot, nullptr) };
+        }
+
         void AppendEntry(Player* player, Quest const* q, Entry const& e, Heading const* heading, std::vector<std::string>& rows)
         {
             GiverOption g = PickGiver(player, e);
@@ -691,6 +716,12 @@ namespace Journal::Quests
         for (auto const& [entry, proto] : *sObjectMgr->GetItemTemplateStore())
             if (proto.StartQuest)
                 giver.emplace(proto.StartQuest, std::make_pair('I', entry));
+        // And who takes it when it's done.
+        std::unordered_map<uint32, std::vector<std::pair<char, uint32>>> takers;
+        for (auto const& [creature, quest] : *sObjectMgr->GetCreatureQuestInvolvedRelationMap())
+            takers[quest].emplace_back('C', creature);
+        for (auto const& [object, quest] : *sObjectMgr->GetGOQuestInvolvedRelationMap())
+            takers[quest].emplace_back('G', object);
 
         // Quests something else hands out: a spell, a SmartAI script, the Dungeon Finder's reward
         // quests, or the quest before them in a chain.
@@ -746,6 +777,21 @@ namespace Journal::Quests
             quests.push_back(quest);
             Entry& e = sData.entries[questId];
             e.title = Lower(quest->GetTitle());
+            for (auto const& [kind, entry] : takers[questId])
+            {
+                if (kind == 'C')
+                {
+                    creatureSpots.emplace(entry, Spot());
+                    if (CreatureTemplate const* t = sObjectMgr->GetCreatureTemplate(entry))
+                        e.enders.push_back({ kind, entry, t->Name, Spot(), t->faction });
+                }
+                else
+                {
+                    objectSpots.emplace(entry, Spot());
+                    if (GameObjectTemplate const* t = sObjectMgr->GetGameObjectTemplate(entry))
+                        e.enders.push_back({ kind, entry, t->name, Spot(), 0 });
+                }
+            }
             if (g == giver.end())
                 continue;
             e.giverKind = g->second.first;
@@ -812,6 +858,8 @@ namespace Journal::Quests
                 e.spot = objectSpots[e.giverEntry];
             for (GiverOption& g : e.others)
                 g.spot = creatureSpots[g.entry];
+            for (GiverOption& g : e.enders)
+                g.spot = (g.kind == 'C' ? creatureSpots : objectSpots)[g.entry];
             // A creature that's never spawned (nor summoned) gives nothing.
             e.others.erase(std::remove_if(e.others.begin(), e.others.end(), [](GiverOption const& g)
             {
@@ -1271,6 +1319,39 @@ namespace Journal::Quests
         where = WhereOf(g.spot, nullptr);
         return true;
     }
+
+    Contact StarterFor(Player* player, uint32 questId)
+    {
+        auto itr = sData.entries.find(questId);
+        return itr != sData.entries.end() ? ContactOf(PickGiver(player, itr->second)) : Contact();
+    }
+
+    Contact EnderFor(Player* player, uint32 questId)
+    {
+        auto itr = sData.entries.find(questId);
+        if (itr == sData.entries.end() || itr->second.enders.empty())
+            return Contact();
+        return ContactOf(PickOf(player, itr->second.enders.front(), itr->second.enders));
+    }
+
+    QuestState StateFor(Player* player, Quest const* q)
+    {
+        Entry none;
+        auto itr = sData.entries.find(q->GetQuestId());
+        Entry const& e = itr != sData.entries.end() ? itr->second : none;
+        QuestState state = StateOf(player, q, e.era, e.eraEnd);
+        if (state == QSTATE_AVAILABLE || state == QSTATE_LOW_LEVEL || state == QSTATE_PREREQ)
+            if (!q->IsRepeatable() && !Countable(player, q, e))
+                return QSTATE_LOCKED;
+        return state;
+    }
+
+    uint32 PreviousFor(Player* player, Quest const* quest)
+    {
+        uint32 parent = ParentFor(player, quest);
+        return parent && sObjectMgr->GetQuestTemplate(parent) ? parent : 0;
+    }
+
     char GroupOfZone(uint32 zoneId)
     {
         AreaTableEntry const* zone = sAreaTableStore.LookupEntry(zoneId);

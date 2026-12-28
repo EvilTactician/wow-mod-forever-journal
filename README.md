@@ -1,10 +1,10 @@
-# Journal 2.16.4
+# Journal 2.16.5
 
 <div align="center">
 
 ![Interface Version](https://img.shields.io/badge/Interface-30300-blue)
 ![WoW Version](https://img.shields.io/badge/WoW-3.3.5a-orange)
-[![Version](https://img.shields.io/badge/Version-2.16.4-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
+[![Version](https://img.shields.io/badge/Version-2.16.5-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
@@ -13,7 +13,8 @@ An [AzerothCore](https://www.azerothcore.org/) (WotLK 3.3.5a) module and addon t
 **retail-style journal** in one window, in the spirit of WoW Forever's, with a tab for each part:
 
 - **Dungeons** and **Raids**: every instance with its bosses, their abilities, the loot they drop
-  with drop chances, and the instance's quests with your own progress on them.
+  with drop chances, and the instance's quests step by step: what to pick up before you go, what
+  to do inside, what to hand in after, and what takes another run.
 - **Quests**: every quest on the realm, under the quest log's headings (zones by continent,
   dungeons, raids, battlegrounds, classes, professions, world events), with your progress on each
   zone, who gives each quest and where, and what it pays.
@@ -116,7 +117,8 @@ server module, the world map also shows the bosses, rares, chests and quest give
 (Scarlet Monastery, Dire Maul, Maraudon, Stratholme, Blackrock Depths) are split into their wings;
 rares come last. On the right, the difficulty menu and four tabs:
 - **Overview**: with no boss picked, the instance's difficulties with your lockout on each, what
-  it takes to enter, the entrance (with a map flag), wings and a summary of its quests. "To enter"
+  it takes to enter, the entrance (with a map flag), wings and a row with the steps of its quests ("Before 2,
+  Inside 11, Hand in 2") and what's next. "To enter"
   lists everything the realm checks at the door: the progression stage, level, items, quests and achievements of
   `dungeon_access_requirements`, what mod-individual-progression checks in its own code (the
   Drakefire Amulet for Onyxia, the Argent Dawn attunement for 40 player Naxxramas) and, as optional
@@ -132,7 +134,22 @@ rares come last. On the right, the difficulty menu and four tabs:
 - **Loot**: drops with chances, class and slot filters (items for some classes only, tier tokens
   among them, follow the class filter). With no boss picked, every boss's loot. A token's tooltip
   lists what it turns into for the class picked.
-- **Quests**: as above.
+- **Quests**: the instance's quests by when they're done, one box per step with how much is left. It
+  opens on the one you need: Inside while you're in there, Hand in when you come out with finished
+  quests, Before you go otherwise.
+  - **Before you go**: what to pick up, by place, each with its level, who gives it and a Map button.
+    A quest further along a chain says how many come first and flags the one you're at. Quests you're
+    too low for are red with the level they need. Also what lets you in (keys, attunements, the
+    progression stage), what to bring for a quest given inside, and folded away what's ready in your
+    log, done, not open to you or for a later stage.
+  - **Inside**: who to find in there, the bosses a quest needs in boss order and everything along the
+    way, with your counts. The boss list on the left has a gold skull on those bosses, on every tab.
+  - **Hand in**: finished quests by where they're handed in, and the next part each one opens.
+  - **Another run**: quest lines one visit can't finish, run by run, and what the next one takes.
+  - **Trade-ins**: gear, reputation and token turn-ins, with what you have towards each.
+
+  Click a quest for its objectives, pay and rewards; Shift-click links it in chat. Only what your
+  character can do is listed: class, race, professions, Aldor or Scryers, holidays that are on.
 
 **Difficulty tabs** are the map's own (Normal and Heroic, 10 and 25 player, heroic raids). With
 mod-individual-progression, **40 player Onyxia and Naxxramas** get tabs of their own under the
@@ -353,7 +370,10 @@ At startup the module builds an index:
   only there (by someone inside, or by an item that drops only there); status per player from the
   core's own checks, XP including other modules' changes (such as mod-forever-dungeon-xp); in an
   instance with tabs in more than one expansion (Onyxia, Naxxramas) each tier shows the quests of
-  its levels;
+  its levels. Whether each part of one is **inside or outside** comes from where its giver and taker
+  stand and where its creatures, objects and items are found (loot with its references, skinning,
+  pickpocketing, vendors, kill credits, area triggers, the client's quest map); the few the data
+  can't settle are listed in `src/JournalQuestSteps.cpp`;
 - **every quest** with a giver (`creature_queststarter`, `gameobject_queststarter`, their
   `game_event_*_quest` holiday versions, quest-starting items, spells, SmartAI, Dungeon Finder
   rewards, chain follow-ups) under its `QuestSortID` heading: a zone (subzones go to their zone),
@@ -401,8 +421,10 @@ start works them out from the map files and saves them to `creature` and `gameob
 show up after a restart.
 
 The addon keeps instance lists, boss lists, loot and the mount, pet and toy lists across sessions
-until the server's data stamp changes; abilities and sources for the session; status, quests,
-toys, coins and Black Market auctions are asked fresh.
+until the server's data stamp changes; abilities, sources and an instance's quest steps for the
+session (your progress on those is one short answer, asked again when your quest log changes while
+the page is open; the counts come from the client's own quest log and bags, and rewards are asked
+for one quest at a time, when you open it); status, quests, toys, coins and Black Market auctions are asked fresh.
 
 ### Filling the gaps
 
@@ -704,7 +726,8 @@ end
 `lua tools/addon_smoke_test.lua addon/Journal` loads the addon against a stubbed 3.3.5a API
 and a fake server and walks the home page, era locks, an instance, a boss's abilities (with
 server-written descriptions, notes, role flags, enrage timers and boss rewards), loot and its
-filters (class-only items, tokens and what they turn into), quests, search, the 40 player tab,
+filters (class-only items, tokens and what they turn into), quests (step by step, and as a list
+with an older module), search, the 40 player tab,
 opening inside an instance, the Quests tab (headings, where you are, chains, era locks, search,
 filters), the Directory (categories, professions with your rank, search, map flags, the Town
 Guide's OPEN message and its answer, `.find <words>`, one request per pick), the Lore tab (zones,
@@ -751,6 +774,10 @@ another addon, and DragonUI's Pets & Mounts button.
 ## Credits
 
 Original Author: [buildthehomelab](https://github.com/buildthehomelab)
+
+The gold boss skull (`addon/Journal/Skull.tga`) is made from
+[mod-quest-map](https://github.com/NethanosGit/wow-mod-quest-map)'s, MIT licensed, copyright (c) 2026
+buildthehomelab.
 
 ## License
 
