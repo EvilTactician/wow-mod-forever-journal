@@ -642,9 +642,33 @@ namespace Journal::Quests
             return true;
         }
 
+        // Atiesh, Greatstaff of the Guardian: a quest for each class that can have it, which only the
+        // staff it gives tells apart. (quest, class)
+        constexpr std::pair<uint32, uint8> ATIESH_STAFFS[] =
+        {
+            { 9257, CLASS_PRIEST }, { 9269, CLASS_DRUID }, { 9270, CLASS_MAGE }, { 9271, CLASS_WARLOCK },
+        };
+
+        // Whether it's the one for another class, when there's one for the player's; one they took
+        // all the same is theirs.
+        bool OtherClassStaff(Player* player, uint32 questId)
+        {
+            uint8 its = 0;
+            bool hasOwn = false;
+            for (auto const& [quest, playerClass] : ATIESH_STAFFS)
+            {
+                if (quest == questId)
+                    its = playerClass;
+                hasOwn = hasOwn || playerClass == player->getClass();
+            }
+            return its && hasOwn && its != player->getClass() && player->GetQuestStatus(questId) == QUEST_STATUS_NONE
+                && !player->IsQuestRewarded(questId);
+        }
+
         bool CanSee(Player* player, Quest const* q)
         {
-            if (!OnOffer(player, q->GetQuestId()) || !GiverIsBack(player, q->GetQuestId()))
+            if (!OnOffer(player, q->GetQuestId()) || !GiverIsBack(player, q->GetQuestId())
+                || OtherClassStaff(player, q->GetQuestId()))
                 return false;
             return player->IsGameMaster() || (player->SatisfyQuestRace(q, false) && player->SatisfyQuestClass(q, false)
                 && !HostileOnly(player, q));
