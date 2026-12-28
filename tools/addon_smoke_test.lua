@@ -501,7 +501,9 @@ local function serve(msg)
 		for r in stepStates:gmatch("[^;]+") do table.insert(rows, r) end
 		list("Q", req, args[3] .. ":77", rows)
 	elseif cmd == "QI" then
-		list("Q", req, args[3], { "Q,166,0,22,14,8,2650,1800,C,234,The Defias Brotherhood,Gryan Stoutmantle,Westfall", "R,166,-,5193*1/2874*1" })
+		list("Q", req, args[3], { "Q,166,0,22,14,8,2650,1800,C,234,The Defias Brotherhood,Gryan Stoutmantle,Westfall", "R,166,-,5193*1/2874*1",
+			"H,166,65,3,The First Part,C,Gryan Stoutmantle,Westfall", "H,166,132,0,The Second Part,C,Wiley the Black,Lakeshire",
+			"H,166,166,5,The Defias Brotherhood,C,Gryan Stoutmantle,Westfall", "H,166,0,2" })
 	elseif cmd == "QD" then
 		list("T", req, args[3], { "O,Kill Edwin VanCleef and bring his head to $N.", "K,639,1,Edwin VanCleef",
 			"I,3637,1,Head of VanCleef", "P,155,1,The Defias Brotherhood" })
@@ -1839,7 +1841,7 @@ step("quests step by step", function ()
 	J.Show({ tab = "quests" })
 	tick(0.5)
 	for i = from + 1, #sent do assert(not sent[i]:match("^Q"), "opening the tab asked again: " .. sent[i]) end
-	assert(textShown("1%. Before you go") and textShown("4%. Another run") and textShown("Trade%-ins"), "step boxes missing")
+	assert(textShown("1%. Before$") and textShown("4%. Another run") and textShown("Trade%-ins"), "step boxes missing")
 	assert(textShown("The Defias Brotherhood") and textShown("Needs level 60") and textShown("%[22%]"), "before rows missing")
 	assert(textShown("Goes through Scarlet Monastery"), "the dungeon on the way to a quest missing")
 	assert(not textShown("Only For Twentyfive"), "a quest for another group size listed")
@@ -1852,7 +1854,8 @@ step("quests step by step", function ()
 	end
 	open("Inside")
 	assert(textShown("The Unsent Letter") and textShown("^Edwin VanCleef$") and textShown("Red Silk Bandana.*3/10")
-		and textShown("Defias Miner.*1/4"), "inside rows or counts missing")
+		and textShown("Defias Miner.*1/4") and textShown("^For .*Oh Brother")
+		and textShown("^Not picked up yet$"), "inside rows or counts missing")
 	open("Another run")
 	assert(textShown("^Run 1$") and textShown("^Run 2$"), "runs missing")
 	open("Trade")
@@ -1868,9 +1871,16 @@ step("quests step by step", function ()
 	row.__scripts.OnClick(row)
 	tick(0.5)
 	assert(textShown("bring his head to Tester") and textShown("2,650 XP"), "opened quest's text or pay missing")
+	assert(textShown("The whole chain.*3 quests") and textShown("^1%. The First Part$") and textShown("^2%. The Second Part$")
+		and textShown("^Wiley the Black, Lakeshire$") and textShown("this quest") and textShown("2 separate quests"), "the chain missing")
 	local n = 0
 	for i = from + 1, #sent do if sent[i]:match("^QI") then n = n + 1 end end
 	assert(n == 1, "opened quest asked " .. n .. " times")
+	local step2 = find(function (f) return f.__kind == "Button" and type(rawget(f, "name")) == "table" and f.name.__text == "2. The Second Part" and f:IsVisible() end)
+	from = #sent
+	step2.button.__scripts.OnClick(step2.button)
+	tick(0.3)
+	assert(sent[from + 1] and sent[from + 1]:match("^M:.*Q:132"), "the chain's Map button asked for something else")
 
 	-- The quest log changing asks for the progress only; counts changing asks for nothing.
 	from = #sent
@@ -1883,6 +1893,21 @@ step("quests step by step", function ()
 	tick(0.5)
 	open("Hand in")
 	assert(textShown("^Red Silk Bandanas$") and textShown("Scout Riell"), "finished quest not under hand in")
+
+	-- Opened again: the same page and tab, on the step that fits by then.
+	open("Trade")
+	JournalFrame:Hide()
+	JournalFrame:Show()
+	tick(1)
+	assert(J.view.instance == 6 and J.view.tab == "quests", "opened somewhere else than it was closed")
+	assert(textShown("^Red Silk Bandanas$") and textShown("Scout Riell"), "not on the step that fits after opening again")
+	J.Show({ tab = "loot" })
+	JournalFrame:Hide()
+	JournalFrame:Show()
+	tick(1)
+	assert(J.view.tab == "loot", "opening the journal went to another tab")
+	J.Show({ tab = "quests" })
+	tick(0.5)
 
 	-- Nothing goes out while the journal is closed.
 	JournalFrame:Hide()

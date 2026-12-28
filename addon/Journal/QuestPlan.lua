@@ -99,6 +99,7 @@ local function loadProgress(inst, done)
 	J.Fetch("QP" .. inst.id, "QP", { tostring(inst.id) }, parseProgress, function (value)
 		if value then
 			value.log = key
+			detail = {} -- a chain's steps may have been done
 			progress[inst.id] = value
 		end
 		done(value or have)
@@ -106,13 +107,30 @@ local function loadProgress(inst, done)
 end
 
 -- Repeatable and daily quests, reputation and professions change without the log showing it.
-function J.ForgetQuestProgress() progress = {} end
+function J.ForgetQuestProgress() progress, detail = {}, {} end
 J.On("CACHE_RESET", function () steps, progress, detail = {}, {}, {} end)
 
--- One quest's pay, rewards and chain (q as J.LoadQuests' quests), asked when it's opened.
+-- One quest's pay, rewards and chain (q as J.LoadQuests' quests), asked when it's opened. q.chain:
+-- every quest of its chain in order, { id, state, name, giver }, or nil; q.splits: how many quests
+-- the chain goes on as after the last of them.
+local function parseInfo(result)
+	local q = J.ParseQuests(result.rows)[1]
+	if not q then return end
+	for _, r in ipairs(result.rows) do
+		if r[1] == "H" and r[3] == 0 then
+			q.splits = r[4]
+		elseif r[1] == "H" then
+			q.chain = q.chain or {}
+			table.insert(q.chain, { id = r[3], state = r[4], name = str(r[5]),
+				giver = { kind = tostring(r[6]), name = str(r[7]), where = str(r[8]) } })
+		end
+	end
+	return q
+end
+
 function J.LoadQuestInfo(id, done)
 	if detail[id] then done(detail[id]) return end
-	J.Fetch("QI" .. id, "QI", { tostring(id) }, function (result) return J.ParseQuests(result.rows)[1] end, function (q)
+	J.Fetch("QI" .. id, "QI", { tostring(id) }, parseInfo, function (q)
 		if q then detail[id] = q end
 		done(q)
 	end)

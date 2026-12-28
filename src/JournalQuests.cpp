@@ -680,9 +680,27 @@ namespace Journal::Quests
             return parent;
         }
 
-        // Where a chain starts for the player: back through the quests before it.
-        uint32 FirstFor(Player* player, uint32 questId)
+        // The quest a quest can't be taken without. One that only sends the player to it (The Barrens
+        // Oases, to the Crossroads for The Forgotten Pools) isn't.
+        uint32 NeededFor(Player* player, Quest const* cur)
         {
+            if (cur->GetPrevQuestId() > 0)
+                return uint32(cur->GetPrevQuestId());
+            uint32 needed = 0;
+            for (int32 id : cur->prevQuests)
+            {
+                Quest const* before = id > 0 ? sObjectMgr->GetQuestTemplate(uint32(id)) : nullptr;
+                if (before && CanSee(player, before) && (!needed || player->IsQuestRewarded(needed)))
+                    needed = uint32(id);
+            }
+            return needed;
+        }
+
+        // Where a chain starts for the player: back through the quests that have to be done first.
+        // before: how many those are.
+        uint32 FirstFor(Player* player, uint32 questId, uint8& before)
+        {
+            before = 0;
             uint32 root = questId;
             std::unordered_set<uint32> seen{ root };
             for (uint8 step = 0; step < 60; ++step)
@@ -690,10 +708,11 @@ namespace Journal::Quests
                 Quest const* cur = sObjectMgr->GetQuestTemplate(root);
                 if (!cur)
                     break;
-                uint32 parent = ParentFor(player, cur);
+                uint32 parent = NeededFor(player, cur);
                 if (!parent || !seen.insert(parent).second || !sObjectMgr->GetQuestTemplate(parent))
                     break;
                 root = parent;
+                ++before;
             }
             return root;
         }
@@ -723,8 +742,9 @@ namespace Journal::Quests
                 return heading && heading->zone == spot.zone ? "" : Index::AreaName(spot.zone);
             if (heading && heading->map == spot.map)
                 return "";
+            // Lower and Upper Blackrock Spire share a map: only the spire is certain.
             Index::Place place;
-            if (Index::FindInstanceOnMap(spot.map, place))
+            if (spot.map != 229 && Index::FindInstanceOnMap(spot.map, place))
                 return place.name;
             return Index::MapName(spot.map);
         }
@@ -1126,6 +1146,14 @@ namespace Journal::Quests
             first = itr->second.first;
             steps = itr->second.steps;
         }
+        // Its place in the chain, from where that starts for the player.
+        if (steps > 1)
+        {
+            uint8 before = 0;
+            first = FirstFor(player, questId, before);
+            steps = std::max<uint8>(before + 1, steps - std::min(steps, uint8(step - std::min(step, before))));
+            step = before;
+        }
         QuestState state = StateOf(player, q, era, eraEnd);
 
         uint32 flags = 0;
@@ -1173,8 +1201,6 @@ namespace Journal::Quests
             Index::ItemList(q->RewardChoiceItemId, q->RewardChoiceItemCount, QUEST_REWARD_CHOICES_COUNT)));
 
         // Where its chain starts for the player: the first quest, who gives it and where.
-        if (steps > 1)
-            first = FirstFor(player, questId);
         Quest const* firstQuest = steps > 1 ? sObjectMgr->GetQuestTemplate(first) : nullptr;
         if (!firstQuest)
             return;
@@ -1365,14 +1391,35 @@ namespace Journal::Quests
         return true;
     }
 
+    std::vector<EventGiver> EventGivers(char kind)
+    {
+        std::vector<EventGiver> out;
+        if (QueryResult result = WorldDatabase.Query("SELECT CAST(id AS UNSIGNED), CAST(quest AS UNSIGNED), CAST(eventEntry AS UNSIGNED) FROM {}",
+            kind == 'C' ? "game_event_creature_quest" : "game_event_gameobject_quest"))
+            do
+            {
+                Field* f = result->Fetch();
+                out.push_back({ uint32(f[0].Get<uint64>()), uint32(f[1].Get<uint64>()), uint32(f[2].Get<uint64>()) });
+            } while (result->NextRow());
+        return out;
+    }
+
     std::vector<std::pair<uint32, uint32>> CreatureGivers()
     {
-        return AllGivers(*sObjectMgr->GetCreatureQuestRelationMap(), sPoolMgr->mQuestCreatureRelation);
+        std::vector<std::pair<uint32, uint32>> out = AllGivers(*sObjectMgr->GetCreatureQuestRelationMap(), sPoolMgr->mQuestCreatureRelation);
+        for (EventGiver const& g : EventGivers('C'))
+            if (std::find(out.begin(), out.end(), std::make_pair(g.entry, g.quest)) == out.end())
+                out.emplace_back(g.entry, g.quest);
+        return out;
     }
 
     std::vector<std::pair<uint32, uint32>> ObjectGivers()
     {
-        return AllGivers(*sObjectMgr->GetGOQuestRelationMap(), sPoolMgr->mQuestGORelation);
+        std::vector<std::pair<uint32, uint32>> out = AllGivers(*sObjectMgr->GetGOQuestRelationMap(), sPoolMgr->mQuestGORelation);
+        for (EventGiver const& g : EventGivers('G'))
+            if (std::find(out.begin(), out.end(), std::make_pair(g.entry, g.quest)) == out.end())
+                out.emplace_back(g.entry, g.quest);
+        return out;
     }
 
     bool Visible(Player* player, Quest const* quest)
@@ -1417,6 +1464,33 @@ namespace Journal::Quests
             if (!q->IsRepeatable() && !Countable(player, q, e))
                 return QSTATE_LOCKED;
         return state;
+    }
+
+    std::vector<uint32> ChainFor(Player* player, Quest const* quest)
+    {
+        std::vector<uint32> out{ quest->GetQuestId() };
+        for (Quest const* cur = quest; out.size() < 40;)
+        {
+            Quest const* needs = cur;
+            uint32 before = NeededFor(player, cur);
+            cur = before ? sObjectMgr->GetQuestTemplate(before) : nullptr;
+            if (!cur || std::find(out.begin(), out.end(), before) != out.end())
+                break;
+            // Of a group that all has to be done, the others too.
+            std::vector<uint32> group{ before };
+            if (cur->GetExclusiveGroup() < 0)
+                for (int32 id : needs->prevQuests)
+                {
+                    Quest const* other = id > 0 && uint32(id) != before ? sObjectMgr->GetQuestTemplate(uint32(id)) : nullptr;
+                    if (other && other->GetExclusiveGroup() == cur->GetExclusiveGroup() && CanSee(player, other)
+                        && std::find(out.begin(), out.end(), uint32(id)) == out.end())
+                        group.push_back(uint32(id));
+                }
+            std::sort(group.rbegin(), group.rend());
+            out.insert(out.end(), group.begin(), group.end());
+        }
+        std::reverse(out.begin(), out.end());
+        return out;
     }
 
     uint32 PreviousFor(Player* player, Quest const* quest)

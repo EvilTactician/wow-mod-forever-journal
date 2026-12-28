@@ -1,10 +1,10 @@
-# Journal 2.16.6
+# Journal 2.16.7
 
 <div align="center">
 
 ![Interface Version](https://img.shields.io/badge/Interface-30300-blue)
 ![WoW Version](https://img.shields.io/badge/WoW-3.3.5a-orange)
-[![Version](https://img.shields.io/badge/Version-2.16.6-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
+[![Version](https://img.shields.io/badge/Version-2.16.7-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
@@ -136,8 +136,9 @@ rares come last. On the right, the difficulty menu and four tabs:
   lists what it turns into for the class picked.
 - **Quests**: the instance's quests by when they're done, one box per step with how much is left. It
   opens on the one you need: Inside while you're in there, Hand in when you come out with finished
-  quests, Before you go otherwise.
-  - **Before you go**: what to pick up, by place, each with its level, who gives it and a Map button.
+  quests, Before otherwise. That only picks the step on this tab: the journal itself opens where
+  you left it.
+  - **Before**: what to pick up, by place, each with its level, who gives it and a Map button.
     A quest further along a chain says how many come first, which dungeons they go through, and flags
     the one you're at. What a quest needs from a dungeon that comes before this one (an earlier
     progression stage, or clearly lower level) is listed first. Quests you're
@@ -155,8 +156,10 @@ rares come last. On the right, the difficulty menu and four tabs:
   Inside. Of the daily and weekly quests the realm picks from a pool, only the ones on offer now are
   listed; a raid's 10 and 25 player ones go with the difficulty tab.
 
-  Click a quest for its objectives, pay and rewards; Shift-click links it in chat. Only what your
-  character can do is listed: class, race, professions, Aldor or Scryers, holidays that are on.
+  Click a quest for its objectives, pay, rewards and its whole chain: what's done, the one to do now
+  with a Map button, and what follows. Shift-click links it in chat. Only what your character can
+  do is listed: class, race, professions, Aldor or Scryers. Holiday quests are there while the
+  holiday is on.
 
 **Difficulty tabs** are the map's own (Normal and Heroic, 10 and 25 player, heroic raids). With
 mod-individual-progression, **40 player Onyxia and Naxxramas** get tabs of their own under the

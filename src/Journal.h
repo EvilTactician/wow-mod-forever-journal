@@ -473,7 +473,19 @@ namespace Journal
         // gives it (a quest any race may do stays with the faction of its givers). Game masters see all.
         bool Visible(Player* player, Quest const* quest);
 
-        // Who gives each quest: (creature or object, quest). The daily and weekly ones the server
+        // The quests a creature ('C') or object ('G') only gives while a world event runs.
+        struct EventGiver
+        {
+            uint32 entry = 0;
+            uint32 quest = 0;
+            uint32 event = 0;
+        };
+        std::vector<EventGiver> EventGivers(char kind);
+
+        // The quests that have to be done before a quest, for the player, in order, and the quest itself.
+        std::vector<uint32> ChainFor(Player* player, Quest const* quest);
+
+        // Who gives each quest: (creature or object, quest), a world event's among them. The daily and weekly ones the server
         // picks from a pool are all in it, on offer now or not.
         std::vector<std::pair<uint32, uint32>> CreatureGivers();
         std::vector<std::pair<uint32, uint32>> ObjectGivers();

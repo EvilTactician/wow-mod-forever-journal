@@ -23,7 +23,7 @@ local HAND = "Interface\\GossipFrame\\ActiveQuestIcon"
 J.QUEST_SKULL = SKULL
 
 local STEPS = { "before", "inside", "handIn", "again", "trade" }
-local TITLES = { before = "Before you go", inside = "Inside", handIn = "Hand in", again = "Another run", trade = "Trade-ins" }
+local TITLES = { before = "Before", inside = "Inside", handIn = "Hand in", again = "Another run", trade = "Trade-ins" }
 
 local function hex(c) return string.format("|cff%02x%02x%02x", math.floor(c[1] * 255), math.floor(c[2] * 255), math.floor(c[3] * 255)) end
 local function plural(n, one, many) return n .. " " .. (n == 1 and one or many) end
@@ -209,9 +209,6 @@ end
 
 -- Where the player is: true when they're in the instance (either half of Blackrock Spire counts).
 local inThere = {}
--- Reputation and professions change what's open to you without the quest log showing it: asked
--- afresh when the journal has been closed.
-JournalFrame:HookScript("OnHide", function () J.ForgetQuestProgress() end)
 J.On("ZONE", function () inThere = {} end)
 local function whetherInside(inst, done)
 	if not IsInInstance() then done(false) return end
@@ -394,7 +391,9 @@ function J.CreateQuestSteps(pane)
 		return open
 	end
 
-	-- What's under an opened quest: objectives, pay, rewards, where its chain starts.
+	local chainOf
+
+	-- What's under an opened quest: objectives, pay, rewards, its chain.
 	local function openQuest(q)
 		local mine = view.serial
 		local waiting = true
@@ -424,11 +423,6 @@ function J.CreateQuestSteps(pane)
 				if info.xp and info.xp > 0 then table.insert(pay, J.Number(info.xp) .. " XP") end
 				if info.money and info.money > 0 then table.insert(pay, J.Money(info.money)) end
 				if #pay > 0 then table.insert(lines, "|cffffd200Pays|r " .. table.concat(pay, "  ")) end
-				if info.start and (info.step or 0) > 0 then
-					table.insert(lines, hex(GREY) .. "Part " .. (info.step + 1) .. " of " .. info.steps .. ". The chain starts with|r |cffffd200"
-						.. info.start.name .. "|r" .. (info.start.giver ~= "" and (hex(GREY) .. ", " .. info.start.giver
-						.. (info.start.where ~= "" and (", " .. info.start.where) or "") .. "|r") or ""))
-				end
 			end
 			if #lines == 0 then table.insert(lines, "Nothing more is known about it.") end
 		end
@@ -456,9 +450,10 @@ function J.CreateQuestSteps(pane)
 			end
 			if #list > 0 then y = y + 30 end
 		end
+		if info and info.chain then chainOf(q, info) end
 	end
 
-	-- One line. o: icon, iconSize, quest, key, level, name, color, sub, right, rightColor, button, onButton, red, tip.
+	-- One line. o: indent, icon, iconSize, quest, key, level, name, color, sub, right, rightColor, button, onButton, red, tip.
 	local function row(o)
 		local r = rows:Get()
 		r.quest, r.key, r.tip = o.quest, o.key or o.quest and o.quest.id, o.tip
@@ -470,12 +465,12 @@ function J.CreateQuestSteps(pane)
 		local size = o.iconSize or 16
 		r.icon:SetSize(size, size)
 		r.icon:ClearAllPoints()
-		r.icon:SetPoint("CENTER", r, "TOPLEFT", 12, -ROW / 2)
+		r.icon:SetPoint("CENTER", r, "TOPLEFT", (o.indent or 0) + 12, -ROW / 2)
 		if o.icon then r.icon:SetTexture(o.icon) r.icon:Show() else r.icon:Hide() end
 		r.icon:SetVertexColor(1, 1, 1)
 		if o.red then r.icon:SetVertexColor(1, 0.4, 0.4) end
 
-		local x = 26
+		local x = (o.indent or 0) + 26
 		if o.level and o.level > 0 then
 			local color = o.red and { r = RED[1], g = RED[2], b = RED[3] } or GetQuestDifficultyColor and GetQuestDifficultyColor(o.level)
 				or { r = 1, g = 0.82, b = 0 }
@@ -502,6 +497,8 @@ function J.CreateQuestSteps(pane)
 		end
 		r.right:ClearAllPoints()
 		r.right:SetPoint("TOPRIGHT", r, "TOPRIGHT", edge, -6)
+		-- Rows are used again: a width set before would cut the new text short before it's measured.
+		r.right:SetWidth(0)
 		r.right:SetText(o.right or "")
 		local rc = o.rightColor or o.red and RED or GREY
 		r.right:SetTextColor(rc[1], rc[2], rc[3])
@@ -509,6 +506,7 @@ function J.CreateQuestSteps(pane)
 		-- The name first; who it's from gets what's left, down to a third.
 		local room = width - x + edge - 8
 		local rightWidth = math.min(r.right:GetStringWidth(), room)
+		r.name:SetWidth(0)
 		r.name:SetText(o.quest and o.name == o.quest.name and (o.name .. tags(o.quest)) or o.name)
 		local nameWidth = r.name:GetStringWidth()
 		if nameWidth + rightWidth > room then rightWidth = math.max(room - nameWidth, math.min(rightWidth, math.floor(room / 3))) end
@@ -541,6 +539,44 @@ function J.CreateQuestSteps(pane)
 		return o
 	end
 
+	-- A quest's whole chain: what's done, the one to do now with its way there, and the rest.
+	function chainOf(q, info)
+		local current
+		for i, part in ipairs(info.chain) do
+			if not current and part.state ~= Q.DONE then current = i end
+		end
+		local fs = texts:Get()
+		fs:ClearAllPoints()
+		fs:SetPoint("TOPLEFT", c, "TOPLEFT", 52, -(y + 4))
+		fs:SetWidth(width - 62)
+		fs:SetText("|cffffd200The whole chain|r  " .. hex(GREY) .. plural(#info.chain, "quest", "quests") .. "|r")
+		y = y + fs:GetStringHeight() + 8
+		for i, part in ipairs(info.chain) do
+			local done = part.state == Q.DONE
+			local o = { indent = 44, icon = done and TICK or BOX, iconSize = done and 14 or 18, color = GREY,
+				name = i .. ". " .. part.name .. (part.id == q.id and "  (this quest)" or "") }
+			if i == current then
+				o.icon, o.iconSize, o.color = part.state == Q.COMPLETE and HAND or TAKE, nil, GOLD
+				if part.state == Q.COMPLETE then
+					o.right = "Ready to hand in"
+				elseif part.state == Q.ACTIVE then
+					o.right = "In your quest log"
+				else
+					o.right = part.giver.name .. (part.giver.where ~= "" and (", " .. part.giver.where) or "")
+				end
+				o.rightColor = WHITE
+				if part.state == Q.COMPLETE or part.state == Q.ACTIVE then
+					if J.Has(J.HELLO_MAP_PINS) then o.button, o.onButton = "Map", function () J.ShowOnMap("T", part.id) end end
+				else
+					mapButton(o, "Q", part.id, part.giver)
+				end
+			end
+			row(o)
+		end
+		if info.splits then row({ indent = 44, name = "Then it goes on as " .. info.splits .. " separate quests.", color = GREY }) end
+		y = y + 6
+	end
+
 	-- "Collect 10 Fractured Elemental Shards": the first quest of the ones to do before this one.
 	local function leadText(lead, name)
 		local names = {}
@@ -561,11 +597,22 @@ function J.CreateQuestSteps(pane)
 	local function elsewhere(list, title)
 		for _, p in ipairs(list) do
 			band(title .. p.name)
+			-- The same thing for several quests in one line.
+			local seen, order = {}, {}
 			for _, r in ipairs(p.rows) do
-				local g = r.goal
+				local k = r.goal.entry > 0 and (r.goal.entry .. ":" .. r.goal.count) or ("q" .. r.quest.id)
+				if not seen[k] then
+					seen[k] = { row = r, names = {} }
+					table.insert(order, seen[k])
+				end
+				table.insert(seen[k].names, r.quest.name)
+			end
+			for _, m in ipairs(order) do
+				local r, g = m.row, m.row.goal
 				local boss = g.boss and g.instance == p.instance.id and g.boss or nil
+				local what, sub = J.GoalText(r.quest, g), "For " .. table.concat(m.names, ", ")
 				row({ icon = boss and SKULL or BOX, iconSize = boss and 22 or 18, quest = r.quest, key = r.quest.id .. "e" .. g.entry,
-					name = J.GoalText(r.quest, g), right = r.quest.name, button = boss and "Show boss" or "Show",
+					name = what, sub = sub, tip = { what, sub }, button = boss and "Show boss" or "Show",
 					onButton = function () J.OpenInstance(p.instance.id, { boss = boss, tab = boss and "loot" or "quests" }) end })
 			end
 		end
@@ -656,7 +703,7 @@ function J.CreateQuestSteps(pane)
 			for _, b in ipairs(plan.before.bring) do
 				local g = b.goal
 				row({ icon = g.done and TICK or BOX, iconSize = g.done and 14 or 18, name = g.name .. "  " .. hex(g.done and GREEN or GOLD)
-					.. (g.have or 0) .. "/" .. g.count .. "|r", right = "for " .. b.quest.name })
+					.. (g.have or 0) .. "/" .. g.count .. "|r", sub = "For " .. b.quest.name })
 			end
 		end
 
@@ -699,10 +746,10 @@ function J.CreateQuestSteps(pane)
 				if found then o.right = "Drops or lies in here" end
 				if not p.starts then
 					o.name = "Find " .. p.who.name
-					o.right = q.name
+					o.right, o.sub = nil, "For " .. q.name
 				end
 				if p.after then o.sub = "After " .. p.after.name end
-				if p.waiting then o.sub, o.color = "Not picked up yet", GREY end
+				if p.waiting then o.right, o.color = "Not picked up yet", GREY end
 				row(o)
 			end
 		end
@@ -720,11 +767,10 @@ function J.CreateQuestSteps(pane)
 						table.insert(what, g.goal.name .. (g.goal.count > 1 and (" " .. (g.goal.have or 0) .. "/" .. g.goal.count) or ""))
 					end
 				end
-				local sub = #what > 0 and table.concat(what, ", ") or nil
-				if waiting and not b.done then sub = "Not picked up yet" .. (sub and (": " .. sub) or "") end
+				local sub = "For " .. table.concat(quests, ", ") .. (#what > 0 and (": " .. table.concat(what, ", ")) or "")
 				row({ icon = b.done and TICK or SKULL, iconSize = b.done and 14 or 22, quest = b.goals[1].quest, key = "b" .. b.boss,
-					name = bossName[b.boss] or "", color = (b.done or waiting) and GREY or nil, right = table.concat(quests, ", "), sub = sub,
-					tip = { bossName[b.boss] or "", table.concat(quests, ", ") } })
+					name = bossName[b.boss] or "", color = (b.done or waiting) and GREY or nil, sub = sub,
+					right = waiting and not b.done and "Not picked up yet" or nil, tip = { bossName[b.boss] or "", sub } })
 			end
 		end
 		if #plan.inside.rest > 0 then
@@ -745,15 +791,16 @@ function J.CreateQuestSteps(pane)
 				if #parts > 1 and plain > 56 then
 					-- Too much for one line: the quest, then each thing under it.
 					row({ icon = w.done and TICK or BOX, iconSize = w.done and 14 or 18, quest = q, key = q.id .. "r", name = q.name,
-						color = (w.done or w.waiting) and GREY or nil, sub = w.waiting and not w.done and "Not picked up yet" or nil })
+						color = (w.done or w.waiting) and GREY or nil, right = w.waiting and not w.done and "Not picked up yet" or nil })
 					for i, g in ipairs(w.goals) do
 						row({ name = "- " .. parts[i], color = (g.done or w.waiting) and GREY or nil, right = g.source and ("From " .. g.source) or nil })
 					end
 				else
 					local sub = #from > 0 and ("From " .. table.concat(from, ", ")) or nil
-					if w.waiting and not w.done then sub = "Not picked up yet" .. (sub and (". " .. sub) or "") end
+					if name ~= q.name then sub = "For " .. q.name .. (sub and (". " .. sub) or "") end
 					row({ icon = w.done and TICK or BOX, iconSize = w.done and 14 or 18, quest = q, key = q.id .. "r", name = name,
-						color = (w.done or w.waiting) and GREY or nil, right = name ~= q.name and q.name or "", sub = sub, tip = { q.name, name } })
+						color = (w.done or w.waiting) and GREY or nil, sub = sub, tip = { name, sub },
+						right = w.waiting and not w.done and "Not picked up yet" or nil })
 				end
 			end
 		end
@@ -874,7 +921,7 @@ function J.CreateQuestSteps(pane)
 								band("On that next run", #plan.again.lines > 1 and "all quest lines together" or nil)
 							end
 							row({ icon = g.boss and SKULL or BOX, iconSize = g.boss and 22 or 18, quest = p.q, key = "n" .. p.q.id .. g.name,
-								name = J.GoalText(p.q, g), right = p.q.name })
+								name = J.GoalText(p.q, g), sub = J.GoalText(p.q, g) ~= p.q.name and ("For " .. p.q.name) or nil })
 						end
 					end
 				end
@@ -984,5 +1031,13 @@ function J.CreateQuestSteps(pane)
 	-- Opened again later, or somewhere else: on the step that fits then.
 	function view:Forget() self.key = nil end
 	J.On("ZONE", function () view:Forget() end)
+	-- The journal closed (not the whole interface hidden, as by the full-screen map): it opens where
+	-- it was left, and if that's here, on the step that fits by then. What's open to you is asked
+	-- afresh too: reputation and professions change that without the quest log showing it.
+	JournalFrame:HookScript("OnHide", function (self)
+		if self:IsShown() then return end
+		J.ForgetQuestProgress()
+		view:Forget()
+	end)
 	return view
 end

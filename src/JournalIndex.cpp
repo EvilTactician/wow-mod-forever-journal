@@ -882,7 +882,7 @@ namespace Journal::Index
                 }
                 uint32 questLevel = 0;
                 for (uint32 questId : inst.quests)
-                    if (Quest const* q = sObjectMgr->GetQuestTemplate(questId); q && !sData.movedQuests.count(questId))
+                    if (Quest const* q = sObjectMgr->GetQuestTemplate(questId); q && !sData.movedQuests.count(questId) && !q->IsSeasonal())
                         if (q->GetZoneOrSort() >= 0 && q->GetType() != QUEST_TYPE_HEROIC && !q->IsRepeatable()
                             && !q->IsDailyOrWeekly() && q->GetMinLevel() <= lastHi)
                             questLevel = std::max(questLevel, q->GetMinLevel());
@@ -1157,7 +1157,7 @@ namespace Journal::Index
             std::unordered_map<std::size_t, std::vector<Quest const*>> alsoIn; // the ones it isn't listed under
             for (auto const& [questId, quest] : sObjectMgr->GetQuestTemplates())
             {
-                if (quest->IsSeasonal() || quest->HasFlag(QUEST_FLAGS_TRACKING))
+                if (quest->IsDFQuest() || quest->HasFlag(QUEST_FLAGS_TRACKING))
                     continue;
                 bool anyStarter = creatureStarter.count(questId) || objectStarter.count(questId) || itemStarter.count(questId);
                 if (!anyStarter)
