@@ -46,6 +46,9 @@ local function parseSteps(result)
 				g.more = g.more or {}
 				table.insert(g.more, { instance = r[3], boss = r[4] })
 			end
+		elseif q and kind == "D" then
+			q.drops = q.drops or {}
+			table.insert(q.drops, { how = tostring(r[3]), instance = r[4], boss = r[5] >= 0 and r[5] or nil, name = J.NonEmpty(str(r[6])) })
 		elseif q and kind == "W" then
 			q.reward = { item = r[3], name = str(r[4]) }
 		elseif q and kind == "T" then
@@ -420,7 +423,7 @@ local function build(plan, prog, bosses, requirements, inTier, inst, players)
 					local outside
 					for _, g in ipairs(q.goals) do if not g.inside and not g.elsewhere and not g.done then outside = true end end
 					if outside and not q.startIn then
-						table.insert(place(out.before.places, "On the way, or anywhere outside").rows, { quest = q, finish = true, giver = q.giver })
+						table.insert(place(out.before.places, "Finish before you go in").rows, { quest = q, finish = true, giver = q.giver })
 						out.before.toDo = out.before.toDo + 1
 					elseif not q.startIn or #q.goals > 0 then
 						table.insert(out.before.ready, q)
@@ -458,6 +461,10 @@ local function build(plan, prog, bosses, requirements, inTier, inst, players)
 			local canStart = state == Q.AVAILABLE or coming[id] == 3
 			if q.startIn and canStart then
 				add(out.inside.people, { who = q.giver, starts = true, after = after[id] })
+				-- What drops the item that starts it.
+				for _, d in ipairs(q.drops or {}) do
+					if d.boss and d.instance == inst.id and order[d.boss] then out.bossNeeded[d.boss] = true end
+				end
 			end
 			for _, g in ipairs(q.goals) do
 				if g.inside then

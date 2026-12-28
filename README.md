@@ -1,10 +1,10 @@
-# Journal 2.16.9
+# Journal 2.16.10
 
 <div align="center">
 
 ![Interface Version](https://img.shields.io/badge/Interface-30300-blue)
 ![WoW Version](https://img.shields.io/badge/WoW-3.3.5a-orange)
-[![Version](https://img.shields.io/badge/Version-2.16.9-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
+[![Version](https://img.shields.io/badge/Version-2.16.10-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
@@ -100,8 +100,8 @@ Category: Interface
   **Rename** and **Reset name**, and `.petname` followed live), and the companions it drops from
   any creature as a very rare world drop you can set as a goal.
 - **2.16.8, a dungeon's or raid's quests step by step:** what to do before you go, inside, when you
-  hand in and on another run, with trade-ins apart. Bosses your quests need have a gold skull, and
-  opening a quest shows its whole chain.
+  hand in and on another run, with trade-ins apart. Bosses your quests need, or that drop the start
+  of one, have a gold skull, and opening a quest shows its whole chain.
 
 ## What players get
 

@@ -760,6 +760,20 @@ function J.CreateQuestSteps(pane)
 		end
 	end
 
+	-- Where the item that starts a quest comes from.
+	local function dropText(q, bossName)
+		local names = {}
+		for _, d in ipairs(q.drops or {}) do
+			if d.how == "M" then return "Drops from many creatures in here" end
+			if d.how == "G" then return "In here: " .. d.name end
+			local there = d.boss and d.instance ~= J.view.instance and J.Instance(d.instance)
+			if there then return "Drops in " .. there.name end
+			local name = d.boss and bossName[d.boss] or d.name
+			if name then table.insert(names, name) end
+		end
+		return #names > 0 and ("Drops from " .. table.concat(names, " or ")) or "Drops or lies in here"
+	end
+
 	function render.inside(plan)
 		local bossName = {}
 		for _, b in ipairs(view.bosses or {}) do bossName[b.key] = b.name end
@@ -770,7 +784,7 @@ function J.CreateQuestSteps(pane)
 				local found = p.who.kind == "I"
 				local o = { quest = q, key = q.id .. (p.starts and "s" or "e"), level = q.level, name = q.name, right = p.who.name,
 					icon = p.starts and TAKE or HAND, sub = q.note }
-				if found then o.right = "Drops or lies in here" end
+				if found then o.right = dropText(q, bossName) end
 				if not p.starts then
 					o.name = "Find " .. p.who.name
 					o.right, o.sub = nil, "For " .. q.name
@@ -801,7 +815,7 @@ function J.CreateQuestSteps(pane)
 			end
 		end
 		if #plan.inside.rest > 0 then
-			band("Along the way")
+			band("Finish this inside")
 			for _, w in ipairs(plan.inside.rest) do
 				local q, parts, from = w.quest, {}, {}
 				for _, g in ipairs(w.goals) do

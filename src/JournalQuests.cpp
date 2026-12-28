@@ -757,13 +757,33 @@ namespace Journal::Quests
             }
         }
 
+        // The caves and grounds before some dungeons carry the dungeon's own name: the zone they're
+        // really in, so that who stands there doesn't seem to be inside. (area, zone)
+        constexpr std::pair<uint32, uint32> OUTSIDE_DUNGEONS[] =
+        {
+            { 718, 17 },    // Wailing Caverns: the Barrens
+            { 1337, 3 },    // Uldaman: Badlands
+            { 2017, 139 },  // Stratholme: Eastern Plaguelands
+            { 2057, 28 },   // Scholomance: Western Plaguelands
+            { 2100, 405 },  // Maraudon: Desolace
+            { 2557, 357 },  // Dire Maul: Feralas
+        };
+
+        uint32 ZoneOutside(uint32 zone)
+        {
+            for (auto const& [area, outside] : OUTSIDE_DUNGEONS)
+                if (area == zone)
+                    return outside;
+            return zone;
+        }
+
         // Where the giver is, said only when it isn't the heading itself.
         std::string WhereOf(Spot const& spot, Heading const* heading)
         {
             if (!spot.placed)
                 return "";
             if (spot.zone)
-                return heading && heading->zone == spot.zone ? "" : Index::AreaName(spot.zone);
+                return heading && heading->zone == ZoneOutside(spot.zone) ? "" : Index::AreaName(ZoneOutside(spot.zone));
             if (heading && heading->map == spot.map)
                 return "";
             // Lower and Upper Blackrock Spire share a map: only the spire is certain.
@@ -780,7 +800,7 @@ namespace Journal::Quests
 
         Contact ContactOf(GiverOption const& g)
         {
-            return { g.kind, g.entry, g.name, g.spot.placed, g.spot.map, g.spot.x, g.spot.y, g.spot.zone, WhereOf(g.spot, nullptr) };
+            return { g.kind, g.entry, g.name, g.spot.placed, g.spot.map, g.spot.x, g.spot.y, ZoneOutside(g.spot.zone), WhereOf(g.spot, nullptr) };
         }
 
         void AppendEntry(Player* player, Quest const* q, Entry const& e, Heading const* heading, std::vector<std::string>& rows)
@@ -1411,7 +1431,7 @@ namespace Journal::Quests
         if (!g.spot.placed)
             return false;
         Index::SendPoi(player, g.spot.map, g.spot.x, g.spot.y, g.name);
-        Send(player, "M:" + req + ":ok:" + Escape(Index::WhereText(player, g.spot.map, g.spot.x, g.spot.y, g.spot.zone), 120));
+        Send(player, "M:" + req + ":ok:" + Escape(Index::WhereText(player, g.spot.map, g.spot.x, g.spot.y, ZoneOutside(g.spot.zone)), 120));
         return true;
     }
 

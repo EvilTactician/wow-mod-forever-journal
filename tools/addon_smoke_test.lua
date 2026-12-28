@@ -490,7 +490,7 @@ local function serve(msg)
 			"O,214,K,598,4,i,6,-1,Defias Miner,-",
 			"N,215,1,20,14,132,i,i,0,0,-,A Trade", "G,215,C,9,Trader,Deadmines", "O,215,I,916,5,i,6,-1,Token,-", "W,215,5191,Cruel Barb",
 			"N,300,1,22,60,0,o,o,0,0,-,Too Early", "G,300,C,3,Someone,Westfall", "O,300,K,646,1,i,6,3,Mr. Smite,-",
-			"N,373,1,22,16,0,i,o,0,0,-,The Unsent Letter", "G,373,I,2874,Unsent Letter,-", "E,373,C,5,Baros Alexston,Stormwind City",
+			"N,373,1,22,16,0,i,o,0,0,-,The Unsent Letter", "G,373,I,2874,Unsent Letter,-", "D,373,B,6,6,-", "E,373,C,5,Baros Alexston,Stormwind City",
 			"N,400,1,22,16,0,o,o,0,401,-,First Visit", "G,400,C,6,Marshal,Redridge", "O,400,K,646,1,i,6,3,Mr. Smite,-",
 			"N,401,1,22,16,0,o,o,400,0,-,Second Visit", "G,401,C,6,Marshal,Redridge", "O,401,K,639,1,i,6,6,Edwin VanCleef,-",
 			"N,500,1,22,16,0,o,o,0,0,-,Two Places", "G,500,C,6,Marshal,Redridge", "O,500,I,917,2,o,18,1,Holy Thing,-,18", "O,500,K,639,1,i,6,6,Edwin VanCleef,-,0", "B,500,6,3",
@@ -1854,7 +1854,7 @@ step("quests step by step", function ()
 		tick(0.3)
 	end
 	open("Inside")
-	assert(textShown("The Unsent Letter") and textShown("^Edwin VanCleef$") and textShown("Red Silk Bandana.*3/10")
+	assert(textShown("The Unsent Letter") and textShown("^Drops from Edwin VanCleef$") and textShown("^Finish this inside$") and textShown("^Edwin VanCleef$") and textShown("Red Silk Bandana.*3/10")
 		and textShown("Defias Miner.*1/4") and textShown("^For .*Oh Brother")
 		and textShown("^Not picked up yet$"), "inside rows or counts missing")
 	open("Another run")
