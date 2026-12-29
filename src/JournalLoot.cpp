@@ -22,6 +22,10 @@
  * through one reference) are read too, so a tooltip can show the chance one kill drops it. The
  * addon asks per creature (UQ) and keeps the answer for the session.
  *
+ * Emblems and badges: mod-individual-progression has a boss drop another emblem at each stage, by
+ * conditions on its hidden progression quests. Those are read as the stages the drop is there at,
+ * and the addon lists it at those only. Without such conditions it is always listed.
+ *
  * A token is a quest or junk item handed in for other items: one of it is what a quest that
  * rewards items asks for (the tier 4-6 tokens, Ahn'Qiraj's and Naxxramas' 40 player ones, the Head
  * of Onyxia), or what a vendor's extended cost asks for (the tier 7-10 tokens). Items turned into
@@ -73,6 +77,10 @@ namespace Journal::Loot
 
         // (source type, loot id, item) with rows in `conditions`.
         std::unordered_set<uint64> sConditioned;
+
+        // The same key -> the stages an emblem or badge drops at (Drop::stages), when nothing but the
+        // stage decides it.
+        std::unordered_map<uint64, uint32> sStages;
 
         std::array<std::unordered_map<uint32, std::vector<Drop>>, STORE_COUNT> sDrops;
         std::vector<Drop> const sNone;
@@ -141,6 +149,16 @@ namespace Journal::Loot
         constexpr uint32 COND_ITEM_LOOT = 5;
         constexpr uint32 COND_PICKPOCKETING_LOOT = 8;
         constexpr uint32 COND_REFERENCE_LOOT = 10;
+
+        // conditions.ConditionTypeOrReference
+        constexpr int32 COND_QUESTREWARDED = 8;
+
+        // mod-individual-progression's hidden quests: 66000 + the stage reached
+        constexpr uint32 IP_QUEST_BASE = 66000;
+        constexpr uint32 IP_STATE_MAX = 18;
+
+        // Badge of Justice, Emblems of Heroism, Valor, Conquest, Triumph and Frost
+        constexpr char const* STAGE_CURRENCIES = "29434, 40752, 40753, 45624, 47241, 49426";
 
         // Per Store: its table and its conditions source type.
         constexpr std::array<char const*, STORE_COUNT> STORE_TABLES = { "creature_loot_template",
@@ -237,6 +255,51 @@ namespace Journal::Loot
                 } while (result->NextRow());
         }
 
+        // The stages each emblem and badge drops at: every condition of an ElseGroup has to hold,
+        // for any one of the groups. One with other conditions too stays "has extra conditions".
+        void ReadStages()
+        {
+            std::unordered_map<uint64, std::unordered_map<uint32, uint32>> groups; // key -> else group -> stages
+            std::unordered_set<uint64> others;
+            if (QueryResult result = WorldDatabase.Query("SELECT SourceTypeOrReferenceId, SourceGroup, SourceEntry, ElseGroup, "
+                "ConditionTypeOrReference, ConditionValue1, NegativeCondition FROM conditions "
+                "WHERE SourceTypeOrReferenceId IN ({}, {}, {}, {}, {}, {}) AND SourceEntry IN ({})", COND_CREATURE_LOOT,
+                COND_FISHING_LOOT, COND_GAMEOBJECT_LOOT, COND_ITEM_LOOT, COND_PICKPOCKETING_LOOT, COND_REFERENCE_LOOT, STAGE_CURRENCIES))
+                do
+                {
+                    Field* f = result->Fetch();
+                    uint64 key = ConditionKey(uint32(f[0].Get<int32>()), f[1].Get<uint32>(), uint32(f[2].Get<int32>()));
+                    uint32 quest = f[5].Get<uint32>();
+                    if (f[4].Get<int32>() != COND_QUESTREWARDED || quest <= IP_QUEST_BASE || quest > IP_QUEST_BASE + IP_STATE_MAX)
+                    {
+                        others.insert(key);
+                        continue;
+                    }
+                    uint32 before = (1u << (quest - IP_QUEST_BASE)) - 1; // the stages below the quest's
+                    uint32 stages = f[6].Get<uint8>() ? before : ALL_STAGES & ~before;
+                    auto [itr, inserted] = groups[key].try_emplace(f[3].Get<uint32>(), stages);
+                    if (!inserted)
+                        itr->second &= stages;
+                } while (result->NextRow());
+
+            for (auto const& [key, byGroup] : groups)
+            {
+                if (others.count(key))
+                    continue;
+                uint32 stages = 0;
+                for (auto const& [group, mask] : byGroup)
+                    stages |= mask;
+                sStages[key] = stages;
+            }
+        }
+
+        // The stages a row drops at.
+        uint32 RowStages(uint32 item, uint32 condSource, uint32 lootId)
+        {
+            auto itr = sStages.find(ConditionKey(condSource, lootId, item));
+            return itr != sStages.end() ? itr->second : ALL_STAGES;
+        }
+
         bool IsWorldDrop(uint32 reference)
         {
             auto itr = sReferenceUsers.find(reference);
@@ -260,10 +323,11 @@ namespace Journal::Loot
             uint32 flags = 0;
             uint8 minCount = 1;
             uint8 maxCount = 1;
+            uint32 stages = ALL_STAGES;
         };
         using OddsMap = std::unordered_map<uint32, Odds>;
 
-        void Add(OddsMap& into, uint32 item, float p, uint32 flags, uint8 minCount, uint8 maxCount)
+        void Add(OddsMap& into, uint32 item, float p, uint32 flags, uint8 minCount, uint8 maxCount, uint32 stages)
         {
             if (p <= 0.0f)
                 return;
@@ -272,12 +336,13 @@ namespace Journal::Loot
             Odds& o = itr->second;
             if (inserted)
             {
-                o = { q, flags, minCount, maxCount };
+                o = { q, flags, minCount, maxCount, stages };
                 return;
             }
             o.p = 1.0f - (1.0f - o.p) * (1.0f - q);
             o.minCount = std::min(o.minCount, minCount);
             o.maxCount = std::max(o.maxCount, maxCount);
+            o.stages |= stages;
             // "Only with the quest" and "hard mode only" hold when every path says so; the others
             // when any does.
             constexpr uint32 EVERY_PATH = LOOT_QUEST | LOOT_HARD_MODE;
@@ -320,7 +385,7 @@ namespace Journal::Loot
             {
                 float once = noRepeats ? std::min(1.0f, n * odds.p) : 1.0f - std::pow(1.0f - odds.p, n);
                 uint32 flags = odds.flags | extraFlags | (world ? uint32(LOOT_SHARED) : 0u);
-                Add(into, item, p * once, flags, odds.minCount, odds.maxCount);
+                Add(into, item, p * once, flags, odds.minCount, odds.maxCount, odds.stages);
             }
         }
 
@@ -331,7 +396,8 @@ namespace Journal::Loot
                 flags |= LOOT_QUEST;
             if (!(row.lootMode & LOOT_MODE_DEFAULT_BIT))
                 flags |= LOOT_HARD_MODE;
-            if (row.item && sConditioned.count(ConditionKey(condSource, lootId, row.item)))
+            // An emblem or badge is only listed at its stages, which leaves nothing else to tell.
+            if (uint64 key = ConditionKey(condSource, lootId, row.item); row.item && sConditioned.count(key) && !sStages.count(key))
                 flags |= LOOT_CONDITION;
             return flags;
         }
@@ -362,7 +428,7 @@ namespace Journal::Loot
                 else
                 {
                     float p = row.chance >= 100.0f ? 1.0f : row.chance * QualityRate(row.item) / 100.0f;
-                    Add(out, row.item, p, flags, row.minCount, row.maxCount);
+                    Add(out, row.item, p, flags, row.minCount, row.maxCount, RowStages(row.item, condSource, lootId));
                 }
             }
 
@@ -401,7 +467,7 @@ namespace Journal::Loot
                     if (row->reference)
                         AddReference(out, *row, p, depth, flags & LOOT_HARD_MODE, hardMode);
                     else
-                        Add(out, row->item, p, flags, row->minCount, row->maxCount);
+                        Add(out, row->item, p, flags, row->minCount, row->maxCount, RowStages(row->item, condSource, lootId));
                 }
             }
             return out;
@@ -455,6 +521,7 @@ namespace Journal::Loot
                 d.flags = o.flags | extraFlags;
                 d.minCount = o.minCount;
                 d.maxCount = o.maxCount;
+                d.stages = o.stages;
                 if (ItemTemplate const* proto = sObjectMgr->GetItemTemplate(item))
                 {
                     if (proto->Bonding == BIND_WHEN_PICKED_UP || proto->Bonding == BIND_QUEST_ITEM)
@@ -479,11 +546,13 @@ namespace Journal::Loot
         sReference.clear();
         sReferenceUsers.clear();
         sConditioned.clear();
+        sStages.clear();
         for (auto& drops : sDrops)
             drops.clear();
 
         ReadReferenceUsers();
         ReadConditions();
+        ReadStages();
 
         std::vector<uint32> pending;
         for (std::size_t store = 0; store < STORE_COUNT; ++store)
@@ -723,7 +792,7 @@ namespace Journal::Loot
         for (std::size_t store = 0; store < STORE_COUNT; ++store)
             for (auto const& [id, drops] : sDrops[store])
                 for (Drop const& d : drops)
-                    acc ^= mix(mix(mix(2166136261u + uint32(store), id), d.item), uint32(d.chance * 100.0f) ^ (d.flags << 20));
+                    acc ^= mix(mix(mix(mix(2166136261u + uint32(store), id), d.item), uint32(d.chance * 100.0f) ^ (d.flags << 20)), d.stages);
         // Tokens set flags and classes in the loot rows.
         for (auto const& [token, results] : sTokens)
             for (TokenResult const& r : results)

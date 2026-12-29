@@ -339,7 +339,7 @@ local status, statusAt = {}, {}
 function J.LoadStatus(inst, done, force)
 	if not force and status[inst.id] and GetTime() - statusAt[inst.id] < 5 then done(status[inst.id]) return end
 	fetch("S" .. inst.id, "S", { tostring(inst.id) }, function (result)
-		local out = { state = tonumber(result.meta[2]) or 18, variants = {}, requirements = {} }
+		local out = { state = tonumber(result.meta[2]) or 18, lootStage = tonumber(result.meta[3]), variants = {}, requirements = {} }
 		for _, r in ipairs(result.rows) do
 			if r[1] == "V" then
 				out.variants[r[2]] = { locked = r[3] == 1, reqState = r[4], saved = r[5] == 1, resetIn = r[6], killed = r[7] or 0,
@@ -360,6 +360,10 @@ function J.LoadStatus(inst, done, force)
 		if value then
 			status[inst.id], statusAt[inst.id] = value, GetTime()
 			J.state = value.state
+			if value.lootStage ~= J.lootStage then
+				J.lootStage = value.lootStage
+				J.Fire("LOOT_STAGE")
+			end
 		end
 		done(value)
 	end)
@@ -421,19 +425,42 @@ local function buildLoot(rows)
 	for _, r in ipairs(rows) do
 		table.insert(list, { item = r[1], chance = r[2], flags = r[3], minCount = r[4], maxCount = r[5], quality = r[6],
 			class = r[7], subclass = r[8], invType = r[9], ilvl = r[10], reqLevel = r[11], boss = r[12],
-			name = Unescape(tostring(r[13])), classes = r[14] or 0 })
+			name = Unescape(tostring(r[13])), classes = r[14] or 0, stages = r[15] or 0, faction = r[16] or 0 })
 	end
 	return list
+end
+
+-- What the character can get: no item only the other faction can loot (faction: 1 Horde, 2 Alliance),
+-- and an emblem or badge only at the mod-individual-progression stages it drops at (stages, one bit
+-- each; 0 = always), and once when several bosses drop it. The rows are kept for every character, so
+-- this is picked out each time.
+local function lootable(list)
+	local out, at = {}, {}
+	local other = UnitFactionGroup("player") == "Horde" and 2 or 1
+	for _, d in ipairs(list) do
+		if d.faction == other then
+			-- the other faction's
+		elseif d.stages == 0 or not J.lootStage or bit.band(d.stages, 2 ^ J.lootStage) ~= 0 then
+			local i = at[d.item]
+			if not i then
+				table.insert(out, d)
+				at[d.item] = #out
+			elseif d.chance > out[i].chance then
+				out[i] = d
+			end
+		end
+	end
+	return out
 end
 
 local loot = {}
 function J.LoadLoot(inst, bossKey, variant, done)
 	local key = inst.id .. ":" .. bossKey .. ":" .. variant.id
-	if loot[key] then done(loot[key]) return end
+	if loot[key] then done(lootable(loot[key])) return end
 	local cache = J.Cache()
 	if cache.loot[key] then
 		loot[key] = buildLoot(cache.loot[key])
-		done(loot[key])
+		done(lootable(loot[key]))
 		return
 	end
 	fetch("L" .. key, "L", { tostring(inst.id), tostring(bossKey), tostring(variant.id) }, function (result)
@@ -442,7 +469,7 @@ function J.LoadLoot(inst, bossKey, variant, done)
 		if not rows then done(nil) return end
 		J.Cache().loot[key] = rows
 		loot[key] = buildLoot(rows)
-		done(loot[key])
+		done(lootable(loot[key]))
 	end)
 end
 

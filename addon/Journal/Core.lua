@@ -356,6 +356,7 @@ local function onHello(fields)
 	J.flags = tonumber(fields[2]) or 0
 	J.stamp = fields[3] or "0"
 	J.state = tonumber(fields[4]) or 18
+	J.lootStage = tonumber(fields[5])
 	J.CheckCache()
 	J.Fire("READY")
 end

@@ -194,6 +194,10 @@ namespace Journal
     // and for accounts it leaves alone.
     uint8 ProgressionState(Player* player);
 
+    // The stage the character has really reached (0-18), game masters included: what
+    // mod-individual-progression's drop conditions go by.
+    uint8 LootStage(Player* player);
+
     // ---- JournalIndex.cpp: instances, bosses, quests --------------------------------------------
 
     namespace Index
@@ -292,6 +296,9 @@ namespace Journal
 
     namespace Loot
     {
+        // Emblems and badges can depend on the stage; everything else has every bit.
+        constexpr uint32 ALL_STAGES = (1u << 19) - 1;
+
         struct Drop
         {
             uint32 item = 0;
@@ -299,6 +306,7 @@ namespace Journal
             uint32 flags = 0;      // LootFlags
             uint8 minCount = 1;
             uint8 maxCount = 1;
+            uint32 stages = ALL_STAGES; // bit n = drops at mod-individual-progression stage n
         };
 
         enum class Store : uint8 { Creature, GameObject, Item, Fishing, Pickpocket };

@@ -1,10 +1,10 @@
-# Journal 2.16.11
+# Journal 2.16.13
 
 <div align="center">
 
 ![Interface Version](https://img.shields.io/badge/Interface-30300-blue)
 ![WoW Version](https://img.shields.io/badge/WoW-3.3.5a-orange)
-[![Version](https://img.shields.io/badge/Version-2.16.11-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
+[![Version](https://img.shields.io/badge/Version-2.16.13-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
@@ -353,6 +353,17 @@ required; older servers continue to support the existing Journal tabs.
 
 Not yet checked in a game client: the hover hints and the server changes behind them.
 
+### Emblems, badges and faction items
+
+With mod-individual-progression, bosses drop another emblem at each progression stage, and some
+Burning Crusade raid bosses only drop Badges of Justice from the Sunwell stage on. The loot list
+shows the one your character gets at its current stage, worked out from the realm's own
+`conditions` rows. Without that module there are no such rows, and the list shows what the loot
+tables drop.
+
+Items only one faction can loot (the two Heads of Onyxia, most of the Trial of the Crusader's gear)
+are listed for that faction only.
+
 ### Quest drop chances
 
 The server also works out, for every creature that drops an item a quest asks for, the chance one
@@ -466,6 +477,9 @@ seeds them:
 - `mod_forever_journal_variant` and `mod_forever_journal_variant_swap`: extra difficulty tabs.
   The seed adds mod-individual-progression's 40 player Onyxia (creature 301000) and Naxxramas
   (difficulty 2), only when `IndividualProgression.Enable = 1`.
+
+`data/sql/db-world/updates/mod_forever_journal_2026_12_29_00.sql` gives 40 player Naxxramas the Four
+Horsemen of its own (creatures 351037-351040); the level 80 ones are fought on 10 and 25 player.
 
 `data/sql/db-world/updates/mod_forever_journal_2026_10_14_00.sql` adds:
 - `mod_forever_journal_toy`: the Toys tab's items. The seed is retail's toy box (`Toy.db2`) as far

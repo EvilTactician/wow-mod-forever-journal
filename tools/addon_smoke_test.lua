@@ -411,6 +411,7 @@ local sent = {}
 local echoOnly = false -- a realm without the module: the whisper to yourself just comes back
 local helloFlags = 7679 -- without the quest steps (16384): the plain list; a step further down turns them on
 local questLog, bags, stepStates = {}, {}, "166,0;167,5;L,167,166,1,0,0,18;214,1;215,0;300,4;373,0;400,0;401,5;500,0;501,0"
+local lootStage = 3 -- the stage emblems drop by, in HELLO and S
 local emptyLibrary = false -- the J answer: no books read yet
 local function serve(msg)
 	if echoOnly then
@@ -425,7 +426,7 @@ local function serve(msg)
 	print("  -> " .. msg)
 	if cmd == "HELLO" then
 		assert(args[4] == "1", "HELLO without the addon's features: " .. msg)
-		reply("HELLO:" .. req .. ":2:" .. helloFlags .. ":4242:3")
+		reply("HELLO:" .. req .. ":2:" .. helloFlags .. ":4242:3:" .. lootStage)
 	elseif cmd == "D" then
 		list("D", req, "3", {
 			"I,6,36,0,0,15,25,19,6,Deadmines,Westfall",
@@ -445,7 +446,7 @@ local function serve(msg)
 			list("B", req, args[3] .. ":2", { "0,0,15956,0,7,Anub'Rekhan", "8,0,16063,2,7,The Four Horsemen" })
 		end
 	elseif cmd == "S" then
-		list("S", req, args[3] .. ":3", { "V,0,0,0,1,7200,64", "R,0,L,10,1,-",
+		list("S", req, args[3] .. ":3:" .. lootStage, { "V,0,0,0,1,7200,64", "R,0,L,10,1,-",
 			"R,0,I,2874,0,Unsent Letter,0,D,639,Edwin VanCleef,The Deadmines,6,64,-,-",
 			"R,0,Q,7761,0,Blackhand's Command,1,S,7761,Blackhand's Command,Blackrock Spire,6,64,Edwin VanCleef,the Orb of Command takes you in",
 			"V,1,1,13,0,0,0", "V,101,1,6,0,0,0" })
@@ -459,7 +460,7 @@ local function serve(msg)
 			"R,Gives a Defias Coin to everyone in the group.",
 		})
 	elseif cmd == "L" then
-		list("L", req, args[3] .. ":" .. args[4] .. ":" .. args[5] .. ":3", {
+		list("L", req, args[3] .. ":" .. args[4] .. ":" .. args[5] .. ":8", {
 			"5191,1650,16,1,1,3,2,7,13,24,19,6,Cruel Barb,0",
 			"5193,2500,16,1,1,3,4,1,16,24,19,6,Cape of the Brotherhood,0",
 			"2874,10000,1,1,1,1,12,0,0,1,0,6,Unsent Letter,0",
@@ -467,6 +468,11 @@ local function serve(msg)
 			-- a token for warriors, priests and druids; a sword only mages may use
 			"29767,1500,80,1,1,4,15,0,0,70,0,6,Leggings of the Fallen Defender,1041",
 			"50001,500,16,1,1,4,2,7,13,70,0,6,Mage Blade,128",
+			-- an emblem up to stage 14, the next one from 15, and one another boss always drops
+			"40753,10000,16,1,1,4,10,0,0,80,0,6,Emblem of Valor,0,32767", "45624,10000,16,1,1,4,10,0,0,80,0,6,Emblem of Conquest,0,491520",
+			"40753,5000,16,1,1,4,10,0,0,80,0,3,Emblem of Valor,0,0",
+			-- one for each faction
+			"49643,10000,0,1,1,4,12,0,0,80,0,6,Head of a Dragon,0,0,1", "49644,10000,0,1,1,4,12,0,0,80,0,6,Head of a Dragon,0,0,2",
 		})
 	elseif cmd == "K" then
 		list("K", req, args[3] .. ":3", { "30116,1,Q,4,120,Warbringer Legguards", "30117,16,Q,4,120,Legwraps of the Avatar",
@@ -806,10 +812,36 @@ step("loot: warrior filter, slots, links", function ()
 	J.Show({ tab = "loot" })
 	tick(0.5)
 	assert(textShown("^Cruel Barb$"), "weapon missing")
+	do
+		local function emblems()
+			local names = {}
+			J.LoadLoot({ id = 6 }, 5, { id = 0 }, function (items)
+				for _, d in ipairs(items) do
+					if d.name:find("^Emblem") then table.insert(names, d.name .. " " .. d.chance) end
+				end
+			end)
+			tick(0.5)
+			return table.concat(names, ",")
+		end
+		assert(emblems() == "Emblem of Valor 10000", "emblem before stage 15: " .. emblems())
+		J.LoadLoot({ id = 6 }, 5, { id = 0 }, function (items)
+			local heads = {}
+			for _, d in ipairs(items) do if d.name == "Head of a Dragon" then table.insert(heads, d.item) end end
+			assert(#heads == 1 and heads[1] == (UnitFactionGroup("player") == "Horde" and 49643 or 49644), "the other faction's item listed")
+		end)
+		assert(textShown("^Currency$"), "an emblem's type")
+		lootStage = 15
+		J.LoadStatus({ id = 6 }, function () end, true)
+		tick(0.5)
+		assert(J.lootStage == 15 and emblems() == "Emblem of Conquest 10000,Emblem of Valor 5000", "emblems at stage 15: " .. emblems())
+		lootStage = 3
+		J.LoadStatus({ id = 6 }, function () end, true)
+		tick(0.5)
+	end
 	assert(textShown("^Smite's Plate$") == nil, "plate below level 40 shown to a warrior (wants mail)")
 	assert(textShown("^Cape of the Brotherhood$"), "cloak missing")
 	assert(textShown("^17%%$") and textShown("^100%%$"), "drop chance missing")
-	assert(textShown("4 of 6 items"), "filtered count missing")
+	assert(textShown("6 of 8 items"), "filtered count missing")
 	assert(textShown("^Leggings of the Fallen Defender$") and textShown("^Token$"), "warrior token missing")
 	assert(not textShown("^Mage Blade$"), "a mage-only sword shown to a warrior")
 	local token = find(function (f) return f.__kind == "Button" and rawget(f, "data") and f.data.item == 29767 and f:IsVisible() end)
