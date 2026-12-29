@@ -346,5 +346,6 @@ end
 
 J.On("STATUS_STALE", function () if page:IsVisible() then page:Refresh() end end)
 J.On("ITEM_INFO", function () if page:IsVisible() then refreshPane() end end)
+J.On("LOOT_STAGE", function () if page:IsVisible() then refreshPane() end end)
 
 J.RegisterPage("instance", page)

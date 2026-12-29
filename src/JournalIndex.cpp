@@ -50,6 +50,7 @@
 #include <cmath>
 #include <ctime>
 #include <map>
+#include <set>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
@@ -73,7 +74,7 @@ namespace Journal::Index
 
         // Bumped when rows the addon keeps under the stamp (instances, bosses, loot) change shape,
         // so it asks for them again.
-        constexpr uint32 DATA_REVISION = 3;
+        constexpr uint32 DATA_REVISION = 4;
 
         // mod-individual-progression states (IndividualProgression.h)
         constexpr uint8 IP_BLACKWING_LAIR = 1;   // passed Molten Core
@@ -103,12 +104,16 @@ namespace Journal::Index
 
         struct Boss
         {
-            uint32 key = 0;                 // encounter bit, or RARE_KEY_BASE + n
+            uint32 key = 0;                 // encounter bit (its normal mode's), or RARE_KEY_BASE + n
             uint8 wing = 0;
             std::string name;
             uint8 difficulties = 0;         // map difficulties the encounter has
+            std::array<uint8, MAX_DIFFICULTY> bits = { BIT_NONE, BIT_NONE, BIT_NONE, BIT_NONE }; // its encounter bit on each
             bool rare = false;
             std::vector<uint32> creatures;  // base entries, the main one first
+            // creature -> the map difficulties it's fought on: mod-individual-progression's 40 player
+            // Onyxia and Naxxramas are fought against creatures of their own
+            std::unordered_map<uint32, uint8> foughtOn;
             std::vector<Chest> chests;
             std::vector<Reward> rewards;    // mod_forever_journal_boss_reward
         };
@@ -195,6 +200,7 @@ namespace Journal::Index
             uint32 boss = 0;
             uint8 variant = 0;
             uint32 chance = 0;  // x100
+            uint32 stages = Loot::ALL_STAGES;
             uint8 quality = 0;
         };
 
@@ -271,6 +277,19 @@ namespace Journal::Index
                     --diff;
             }
             return cinfo;
+        }
+
+        // The boss's creatures that are fought on a tab.
+        std::vector<uint32> CreaturesOn(Boss const& boss, Variant const& v)
+        {
+            std::vector<uint32> creatures;
+            for (uint32 c : boss.creatures)
+            {
+                auto itr = boss.foughtOn.find(c);
+                if (itr == boss.foughtOn.end() || (itr->second & (1 << v.difficulty)))
+                    creatures.push_back(c);
+            }
+            return creatures;
         }
 
         bool IsRaidMap(uint32 mapId)
@@ -583,9 +602,50 @@ namespace Journal::Index
                 boss.creatures.push_back(entry);
         }
 
+        // The boss an encounter is. A heroic mode with one more boss (the Nexus' Commander, Anzu...)
+        // numbers the ones after it differently, so a bit alone doesn't tell: it is the boss with the
+        // same creature, else the one with the bit unless that's fought as somebody else by name
+        // (40 player Onyxia and Naxxramas have other creatures of the same names).
+        Boss& BossFor(std::map<uint32, Boss>& bosses, DungeonEncounter const* enc, uint8 difficulty)
+        {
+            uint32 bit = enc->dbcEntry->encounterIndex;
+            for (auto& [key, boss] : bosses)
+                if (boss.bits[difficulty] == bit)
+                    return boss;
+            CreatureTemplate const* credit = enc->creditType == ENCOUNTER_CREDIT_KILL_CREATURE
+                ? sObjectMgr->GetCreatureTemplate(BaseEntry(enc->creditEntry)) : nullptr;
+            if (credit)
+                for (auto& [key, boss] : bosses)
+                    if (!(boss.difficulties & (1 << difficulty)) && boss.foughtOn.count(credit->Entry))
+                        return boss;
+
+            auto itr = bosses.find(bit);
+            if (itr == bosses.end())
+                return bosses[bit];
+            Boss& same = itr->second;
+            bool other = credit && !same.foughtOn.empty() && std::none_of(same.foughtOn.begin(), same.foughtOn.end(), [&](auto const& c)
+                { return sObjectMgr->GetCreatureTemplate(c.first)->Name == credit->Name; });
+            if (!other && !(same.difficulties & (1 << difficulty)))
+                return same;
+            // A boss of this difficulty only, under a key no encounter has (the addon counts to 31).
+            uint32 key = 30;
+            while (key > bit && bosses.count(key))
+                --key;
+            return bosses[key];
+        }
+
+        // Where the boss comes: its bit on the highest difficulty, which has the extra bosses too.
+        uint32 OrderOf(Boss const& boss)
+        {
+            for (std::size_t d = MAX_DIFFICULTY; d-- > 0;)
+                if (boss.bits[d] != BIT_NONE)
+                    return boss.bits[d];
+            return boss.key;
+        }
+
         void BuildBosses(std::map<std::pair<uint32, uint32>, std::vector<SeedExtra>> const& extras)
         {
-            // Encounters per map, merged across difficulties by bit.
+            // Encounters per map, merged across difficulties.
             std::unordered_map<uint32, std::map<uint32, Boss>> byMap;
             std::unordered_map<uint32, std::map<uint32, uint32>> wingEnds; // map -> lastBit -> lfg id
 
@@ -603,20 +663,32 @@ namespace Journal::Index
                         continue;
                     for (DungeonEncounter const* enc : *list)
                     {
-                        uint32 bit = enc->dbcEntry->encounterIndex;
-                        Boss& boss = bosses[bit];
-                        boss.key = bit;
+                        Boss& boss = BossFor(bosses, enc, d);
                         boss.difficulties |= uint8(1 << d);
+                        boss.bits[d] = uint8(enc->dbcEntry->encounterIndex);
                         if (boss.name.empty())
                             boss.name = DbcString(enc->dbcEntry->encounterName);
-                        if (enc->creditType == ENCOUNTER_CREDIT_KILL_CREATURE)
+                        if (enc->creditType == ENCOUNTER_CREDIT_KILL_CREATURE && sObjectMgr->GetCreatureTemplate(BaseEntry(enc->creditEntry)))
+                        {
                             AddCreature(boss, enc->creditEntry, false);
+                            boss.foughtOn[BaseEntry(enc->creditEntry)] |= uint8(1 << d);
+                        }
                     }
                 }
-
-                for (auto& [bit, boss] : bosses)
+                for (auto& [key, boss] : bosses)
                 {
-                    auto seeds = extras.find({ mapId, bit });
+                    boss.key = key;
+                    // On a difficulty that names no creature, any of them may be the one.
+                    uint8 credited = 0;
+                    for (auto const& [creature, difficulties] : boss.foughtOn)
+                        credited |= difficulties;
+                    for (auto& [creature, difficulties] : boss.foughtOn)
+                        difficulties |= uint8(~credited);
+                }
+
+                for (auto& [key, boss] : bosses)
+                {
+                    auto seeds = extras.find({ mapId, key });
                     if (seeds != extras.end())
                         for (SeedExtra const& e : seeds->second)
                         {
@@ -626,7 +698,10 @@ namespace Journal::Index
                                     boss.chests.push_back({ e.difficulty, e.entry, e.flags });
                             }
                             else
+                            {
                                 AddCreature(boss, e.entry, e.kind == 2);
+                                boss.foughtOn[BaseEntry(e.entry)] |= e.difficulty < MAX_DIFFICULTY ? uint8(1 << e.difficulty) : uint8(255);
+                            }
                         }
                 }
             }
@@ -638,9 +713,9 @@ namespace Journal::Index
                 if (mapItr == byMap.end())
                     continue;
                 std::map<uint32, uint32> const& ends = wingEnds[inst.map];
-                for (auto const& [bit, boss] : mapItr->second)
+                for (auto const& [key, boss] : mapItr->second)
                 {
-                    auto end = ends.lower_bound(bit);
+                    auto end = ends.lower_bound(OrderOf(boss));
                     uint32 lfg = end != ends.end() ? end->second : ends.rbegin()->second;
                     for (std::size_t w = 0; w < inst.wings.size(); ++w)
                         if (inst.wings[w].lfgId == lfg)
@@ -651,6 +726,10 @@ namespace Journal::Index
                             break;
                         }
                 }
+                std::stable_sort(inst.bosses.begin(), inst.bosses.end(), [](Boss const& a, Boss const& b)
+                {
+                    return OrderOf(a) < OrderOf(b);
+                });
             }
         }
 
@@ -1413,21 +1492,22 @@ namespace Journal::Index
         };
 
         // What a boss (or, with all, every boss but the rares) drops on a tab: its creatures' loot
-        // and its chests', each item once at its best chance.
+        // and its chests', each item once at its best chance (an emblem once per set of stages).
         std::vector<Pick> GatherLoot(Instance const& inst, bool all, uint32 bossKey, Variant const& v)
         {
             std::vector<Pick> picks;
-            std::unordered_map<uint32, std::size_t> byItem;
+            std::unordered_map<uint64, std::size_t> byItem; // stages << 32 | item
 
             auto take = [&](Loot::Drop const& d, uint32 key)
             {
                 ItemTemplate const* proto = sObjectMgr->GetItemTemplate(d.item);
                 if (!IsListedItem(proto, d.flags))
                     return;
-                auto itr = byItem.find(d.item);
+                uint64 id = (uint64(d.stages) << 32) | d.item;
+                auto itr = byItem.find(id);
                 if (itr == byItem.end())
                 {
-                    byItem[d.item] = picks.size();
+                    byItem[id] = picks.size();
                     picks.push_back({ d, key });
                 }
                 else if (d.chance > picks[itr->second].drop.chance)
@@ -1442,7 +1522,7 @@ namespace Journal::Index
                     continue; // "every boss" leaves the rares out, like retail
                 if (!BossOnVariant(b, v))
                     continue;
-                for (uint32 c : b.creatures)
+                for (uint32 c : CreaturesOn(b, v))
                     if (CreatureTemplate const* t = TemplateFor(SwapOf(v, c), v.difficulty, IsRaidMap(inst.map)))
                         if (t->lootid)
                             for (Loot::Drop const& d : Loot::For(Loot::Store::Creature, t->lootid))
@@ -1473,7 +1553,7 @@ namespace Journal::Index
             for (std::size_t i = 0; i < sData.instances.size(); ++i)
             {
                 Instance const& inst = sData.instances[i];
-                std::unordered_set<uint64> seen; // item << 32 | boss
+                std::set<std::tuple<uint32, uint32, uint32>> seen; // boss, item, stages
                 for (Boss const& b : inst.bosses)
                     for (Variant const& v : inst.variants)
                     {
@@ -1481,11 +1561,11 @@ namespace Journal::Index
                             continue;
                         for (Pick const& p : GatherLoot(inst, false, b.key, v))
                         {
-                            if (!seen.insert((uint64(p.drop.item) << 32) | b.key).second)
+                            if (!seen.emplace(b.key, p.drop.item, p.drop.stages).second)
                                 continue;
                             ItemTemplate const* proto = sObjectMgr->GetItemTemplate(p.drop.item);
                             sData.search.push_back({ Lower(proto->Name1), p.drop.item, inst.id, b.key, v.id,
-                                uint32(std::lround(p.drop.chance * 100.0f)), uint8(proto->Quality) });
+                                uint32(std::lround(p.drop.chance * 100.0f)), p.drop.stages, uint8(proto->Quality) });
                         }
                     }
             }
@@ -1610,7 +1690,7 @@ namespace Journal::Index
                     Boss const& b = inst.bosses[bi];
                     std::unordered_set<uint32> entries;
                     for (Variant const& v : inst.variants)
-                        for (uint32 c : b.creatures)
+                        for (uint32 c : CreaturesOn(b, v))
                             if (CreatureTemplate const* t = TemplateFor(SwapOf(v, c), v.difficulty, raid))
                                 entries.insert(t->Entry);
                     for (uint32 e : entries)
@@ -1631,7 +1711,7 @@ namespace Journal::Index
                 bool raid = IsRaidMap(inst.map);
                 bool placed = PlaceOnTabs(inst, b, [&](Variant const& v)
                 {
-                    for (uint32 c : b.creatures)
+                    for (uint32 c : CreaturesOn(b, v))
                         if (CreatureTemplate const* t = TemplateFor(SwapOf(v, c), v.difficulty, raid))
                             if (t->Entry == creatureEntry)
                                 return true;
@@ -1863,7 +1943,10 @@ namespace Journal::Index
             {
                 h = Fnv(Fnv(Fnv(h, b.key), b.difficulties), b.name);
                 for (uint32 c : b.creatures)
-                    h = Fnv(h, c);
+                {
+                    auto on = b.foughtOn.find(c);
+                    h = Fnv(Fnv(h, c), on != b.foughtOn.end() ? on->second : 255);
+                }
                 for (Chest const& c : b.chests)
                     h = Fnv(h, c.entry);
             }
@@ -2167,7 +2250,14 @@ namespace Journal::Index
                 if (InstanceSave* save = bind->save)
                 {
                     saved = 1;
-                    killed = save->GetCompletedEncounterMask();
+                    // by the bosses' keys, which are their normal mode's bits
+                    uint32 completed = save->GetCompletedEncounterMask();
+                    for (Boss const& b : inst->bosses)
+                    {
+                        uint32 bit = b.bits[v.difficulty] != BIT_NONE ? b.bits[v.difficulty] : b.key;
+                        if (!b.rare && bit < 32 && (completed & (1u << bit)))
+                            killed |= 1u << b.key;
+                    }
                     time_t reset = save->GetResetTime();
                     if (!reset)
                         reset = sInstanceSaveMgr->GetResetTimeFor(inst->map, Difficulty(v.difficulty));
@@ -2248,7 +2338,8 @@ namespace Journal::Index
                     AppendRequirement(player, *inst, v, 'Q', shown, done, title, extra.optional, extra.note, rows);
             }
         }
-        Send(player, "SR:" + req + ":" + std::to_string(inst->id) + ":" + std::to_string(state));
+        Send(player, "SR:" + req + ":" + std::to_string(inst->id) + ":" + std::to_string(state)
+            + ":" + std::to_string(LootStage(player)));
         SendRows(player, "SD:" + req, rows);
         Send(player, "SE:" + req);
     }
@@ -2303,7 +2394,7 @@ namespace Journal::Index
         };
 
         std::vector<uint32> mains;
-        for (uint32 c : boss->creatures)
+        for (uint32 c : CreaturesOn(*boss, *v))
             mains.push_back(SwapOf(*v, c));
         for (uint32 c : mains)
             unit(c, false);
@@ -2324,8 +2415,9 @@ namespace Journal::Index
     // ---- L: loot on a difficulty tab ------------------------------------------------------------
     //
     // LR:<req>:<instance>:<boss or all>:<variant>:<items>, then LD rows:
-    //   <item>,<chance x100>,<flags>,<min>,<max>,<quality>,<class>,<subclass>,<inventory type>,<item level>,<required level>,<boss>,<name>,<classes>
+    //   <item>,<chance x100>,<flags>,<min>,<max>,<quality>,<class>,<subclass>,<inventory type>,<item level>,<required level>,<boss>,<name>,<classes>,<stages>
     // classes: the CLASSMASK bits of the classes it is for (a token: those of what it turns into); 0 = any
+    // stages: the mod-individual-progression stages it drops at (bit n = stage n); 0 = every one
     void HandleLoot(Player* player, std::string const& req, std::vector<std::string_view> const& args)
     {
         Instance const* inst = FindInstance(args, 2);
@@ -2348,10 +2440,11 @@ namespace Journal::Index
             // A drop only there for a quest is that quest's objective, not a token to trade in.
             bool token = !(p.drop.flags & LOOT_QUEST) && Loot::IsToken(p.drop.item);
             uint32 flags = p.drop.flags | (token ? uint32(LOOT_TOKEN) : 0u);
-            rows.push_back(Acore::StringFormat("{},{},{},{},{},{},{},{},{},{},{},{},{},{}", p.drop.item,
+            rows.push_back(Acore::StringFormat("{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}", p.drop.item,
                 uint32(std::lround(p.drop.chance * 100.0f)), flags, p.drop.minCount, p.drop.maxCount, proto->Quality,
                 proto->Class, proto->SubClass, proto->InventoryType, proto->ItemLevel, proto->RequiredLevel, p.boss,
-                Escape(proto->Name1, 60), Loot::ClassesOf(p.drop.item, token)));
+                Escape(proto->Name1, 60), Loot::ClassesOf(p.drop.item, token),
+                p.drop.stages == Loot::ALL_STAGES ? 0u : p.drop.stages));
         }
         Send(player, Acore::StringFormat("LR:{}:{}:{}:{}:{}", req, inst->id, all ? std::string("all") : std::to_string(bossKey), v->id, rows.size()));
         SendRows(player, "LD:" + req, rows);
@@ -2693,11 +2786,13 @@ namespace Journal::Index
                 if (hit)
                     rows.push_back(Acore::StringFormat("B,{},{}", inst.id, b.key));
             }
+        uint32 stage = 1u << LootStage(player);
+        std::set<std::tuple<uint32, uint32, uint32>> found; // instance, boss, item
         for (SearchItem const& s : sData.search)
         {
             if (rows.size() >= MAX_RESULTS)
                 break;
-            if (s.name.find(text) != std::string::npos)
+            if ((s.stages & stage) && s.name.find(text) != std::string::npos && found.emplace(s.instance, s.boss, s.item).second)
                 rows.push_back(Acore::StringFormat("L,{},{},{},{},{},{}", s.instance, s.boss, s.variant, s.item, s.chance, s.quality));
         }
         Send(player, "FR:" + req + ":" + std::to_string(rows.size()));

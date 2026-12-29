@@ -256,7 +256,11 @@ namespace Journal
     {
         if (!sConfig.progressionEnabled || !sConfig.eraLocks || player->IsGameMaster())
             return IP_STATE_MAX;
+        return LootStage(player);
+    }
 
+    uint8 LootStage(Player* player)
+    {
         uint8 state = 0;
         for (uint8 i = 1; i <= IP_STATE_MAX; ++i)
             if (player->GetQuestStatus(IP_PROGRESSION_QUEST_BASE + i) == QUEST_STATUS_REWARDED)
@@ -334,7 +338,8 @@ namespace Journal
             if (Lore::Ready())
                 flags |= HELLO_LORE | HELLO_LIBRARY;
             Send(player, "HELLO:" + req + ":" + std::to_string(PROTOCOL_VERSION) + ":" + std::to_string(flags)
-                + ":" + std::to_string(Index::Stamp()) + ":" + std::to_string(ProgressionState(player)));
+                + ":" + std::to_string(Index::Stamp()) + ":" + std::to_string(ProgressionState(player))
+                + ":" + std::to_string(LootStage(player)));
         }
 
         std::vector<std::string_view> Split(std::string_view text, char sep)
