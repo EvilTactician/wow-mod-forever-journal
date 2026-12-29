@@ -74,7 +74,7 @@ namespace Journal::Index
 
         // Bumped when rows the addon keeps under the stamp (instances, bosses, loot) change shape,
         // so it asks for them again.
-        constexpr uint32 DATA_REVISION = 4;
+        constexpr uint32 DATA_REVISION = 5;
 
         // mod-individual-progression states (IndividualProgression.h)
         constexpr uint8 IP_BLACKWING_LAIR = 1;   // passed Molten Core
@@ -1485,6 +1485,12 @@ namespace Journal::Index
             return (flags & LOOT_QUEST) || proto->Class == ITEM_CLASS_QUEST || proto->Class == ITEM_CLASS_RECIPE;
         }
 
+        // The faction the core lets loot an item: 1 Horde, 2 Alliance, 0 both (LootItem::AllowedForPlayer).
+        uint32 FactionOf(ItemTemplate const* proto)
+        {
+            return proto->HasFlag2(ITEM_FLAG2_FACTION_HORDE) ? 1 : proto->HasFlag2(ITEM_FLAG2_FACTION_ALLIANCE) ? 2 : 0;
+        }
+
         struct Pick
         {
             Loot::Drop drop;
@@ -2415,9 +2421,10 @@ namespace Journal::Index
     // ---- L: loot on a difficulty tab ------------------------------------------------------------
     //
     // LR:<req>:<instance>:<boss or all>:<variant>:<items>, then LD rows:
-    //   <item>,<chance x100>,<flags>,<min>,<max>,<quality>,<class>,<subclass>,<inventory type>,<item level>,<required level>,<boss>,<name>,<classes>,<stages>
+    //   <item>,<chance x100>,<flags>,<min>,<max>,<quality>,<class>,<subclass>,<inventory type>,<item level>,<required level>,<boss>,<name>,<classes>,<stages>,<faction>
     // classes: the CLASSMASK bits of the classes it is for (a token: those of what it turns into); 0 = any
     // stages: the mod-individual-progression stages it drops at (bit n = stage n); 0 = every one
+    // faction: who can loot it, 1 Horde, 2 Alliance, 0 both
     void HandleLoot(Player* player, std::string const& req, std::vector<std::string_view> const& args)
     {
         Instance const* inst = FindInstance(args, 2);
@@ -2440,11 +2447,11 @@ namespace Journal::Index
             // A drop only there for a quest is that quest's objective, not a token to trade in.
             bool token = !(p.drop.flags & LOOT_QUEST) && Loot::IsToken(p.drop.item);
             uint32 flags = p.drop.flags | (token ? uint32(LOOT_TOKEN) : 0u);
-            rows.push_back(Acore::StringFormat("{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}", p.drop.item,
+            rows.push_back(Acore::StringFormat("{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}", p.drop.item,
                 uint32(std::lround(p.drop.chance * 100.0f)), flags, p.drop.minCount, p.drop.maxCount, proto->Quality,
                 proto->Class, proto->SubClass, proto->InventoryType, proto->ItemLevel, proto->RequiredLevel, p.boss,
                 Escape(proto->Name1, 60), Loot::ClassesOf(p.drop.item, token),
-                p.drop.stages == Loot::ALL_STAGES ? 0u : p.drop.stages));
+                p.drop.stages == Loot::ALL_STAGES ? 0u : p.drop.stages, FactionOf(proto)));
         }
         Send(player, Acore::StringFormat("LR:{}:{}:{}:{}:{}", req, inst->id, all ? std::string("all") : std::to_string(bossKey), v->id, rows.size()));
         SendRows(player, "LD:" + req, rows);
@@ -2787,12 +2794,14 @@ namespace Journal::Index
                     rows.push_back(Acore::StringFormat("B,{},{}", inst.id, b.key));
             }
         uint32 stage = 1u << LootStage(player);
+        uint32 otherFaction = player->GetTeamId(true) == TEAM_HORDE ? 2 : 1;
         std::set<std::tuple<uint32, uint32, uint32>> found; // instance, boss, item
         for (SearchItem const& s : sData.search)
         {
             if (rows.size() >= MAX_RESULTS)
                 break;
-            if ((s.stages & stage) && s.name.find(text) != std::string::npos && found.emplace(s.instance, s.boss, s.item).second)
+            if ((s.stages & stage) && s.name.find(text) != std::string::npos
+                && FactionOf(sObjectMgr->GetItemTemplate(s.item)) != otherFaction && found.emplace(s.instance, s.boss, s.item).second)
                 rows.push_back(Acore::StringFormat("L,{},{},{},{},{},{}", s.instance, s.boss, s.variant, s.item, s.chance, s.quality));
         }
         Send(player, "FR:" + req + ":" + std::to_string(rows.size()));

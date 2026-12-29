@@ -109,6 +109,7 @@ local CLASS_NAMES = { [0] = "Consumable", [1] = "Container", [3] = "Gem", [5] = 
 	[7] = "Trade Goods", [9] = "Recipe", [11] = "Quiver", [12] = "Quest Item", [13] = "Key", [15] = "Miscellaneous", [16] = "Glyph" }
 
 local function typeText(item)
+	if item.class == 10 then return "Currency" end -- emblems and badges; the client calls it "Money(OBSOLETE)"
 	local slot = INVTYPE_NAMES[item.invType]
 	local _, _, _, _, _, _, subType = GetItemInfo(item.item)
 	if item.class == 4 then

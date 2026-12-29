@@ -425,18 +425,22 @@ local function buildLoot(rows)
 	for _, r in ipairs(rows) do
 		table.insert(list, { item = r[1], chance = r[2], flags = r[3], minCount = r[4], maxCount = r[5], quality = r[6],
 			class = r[7], subclass = r[8], invType = r[9], ilvl = r[10], reqLevel = r[11], boss = r[12],
-			name = Unescape(tostring(r[13])), classes = r[14] or 0, stages = r[15] or 0 })
+			name = Unescape(tostring(r[13])), classes = r[14] or 0, stages = r[15] or 0, faction = r[16] or 0 })
 	end
 	return list
 end
 
--- What the character can get: an emblem or badge only at the mod-individual-progression stages it
--- drops at (stages, one bit each; 0 = always), and once when several bosses drop it. The rows are
--- kept for every character, so this is picked out each time.
-local function atStage(list)
+-- What the character can get: no item only the other faction can loot (faction: 1 Horde, 2 Alliance),
+-- and an emblem or badge only at the mod-individual-progression stages it drops at (stages, one bit
+-- each; 0 = always), and once when several bosses drop it. The rows are kept for every character, so
+-- this is picked out each time.
+local function lootable(list)
 	local out, at = {}, {}
+	local other = UnitFactionGroup("player") == "Horde" and 2 or 1
 	for _, d in ipairs(list) do
-		if d.stages == 0 or not J.lootStage or bit.band(d.stages, 2 ^ J.lootStage) ~= 0 then
+		if d.faction == other then
+			-- the other faction's
+		elseif d.stages == 0 or not J.lootStage or bit.band(d.stages, 2 ^ J.lootStage) ~= 0 then
 			local i = at[d.item]
 			if not i then
 				table.insert(out, d)
@@ -452,11 +456,11 @@ end
 local loot = {}
 function J.LoadLoot(inst, bossKey, variant, done)
 	local key = inst.id .. ":" .. bossKey .. ":" .. variant.id
-	if loot[key] then done(atStage(loot[key])) return end
+	if loot[key] then done(lootable(loot[key])) return end
 	local cache = J.Cache()
 	if cache.loot[key] then
 		loot[key] = buildLoot(cache.loot[key])
-		done(atStage(loot[key]))
+		done(lootable(loot[key]))
 		return
 	end
 	fetch("L" .. key, "L", { tostring(inst.id), tostring(bossKey), tostring(variant.id) }, function (result)
@@ -465,7 +469,7 @@ function J.LoadLoot(inst, bossKey, variant, done)
 		if not rows then done(nil) return end
 		J.Cache().loot[key] = rows
 		loot[key] = buildLoot(rows)
-		done(atStage(loot[key]))
+		done(lootable(loot[key]))
 	end)
 end
 
