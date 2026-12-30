@@ -446,13 +446,24 @@ function J.CreateQuestSteps(pane)
 		if info and info.chain then chainOf(q, info) end
 	end
 
-	-- One line. o: indent, icon, iconSize, quest, key, level, name, color, sub, right, rightColor, button, onButton, onClick, red, tip.
+	-- One line. o: indent, icon, iconSize, quest, key, level, name, color, sub, right, rightColor, button, onButton, onClick, red, tip;
+	-- below: put right under the name when the two don't fit.
 	local function row(o)
 		local r = rows:Get()
 		r.quest, r.key, r.tip, r.onClick = o.quest, o.key or o.quest and o.quest.id, o.tip, o.onClick
 		r:ClearAllPoints()
 		r:SetPoint("TOPLEFT", c, "TOPLEFT", 0, -y)
 		r:SetWidth(width)
+		-- What doesn't fit after the name goes below it.
+		if o.below and o.right then
+			r.name:SetWidth(0)
+			r.name:SetText(o.name .. (o.quest and o.name == o.quest.name and tags(o.quest) or ""))
+			r.right:SetWidth(0)
+			r.right:SetText(o.right)
+			if 53 + r.name:GetStringWidth() + 14 + r.right:GetStringWidth() > width then
+				o.sub, o.right = o.right .. (o.sub and (". " .. o.sub) or ""), nil
+			end
+		end
 		local height = ROW + (o.sub and SUB or 0)
 		r:SetHeight(height)
 		local size = o.iconSize or 16
@@ -775,13 +786,18 @@ function J.CreateQuestSteps(pane)
 				local found = p.who.kind == "I"
 				local o = { quest = q, key = q.id .. (p.starts and "s" or "e"), level = q.level, name = q.name, right = p.who.name,
 					icon = p.starts and TAKE or HAND, sub = q.note }
-				if found then o.right = dropText(q, bossName) end
+				if found then o.right, o.below = dropText(q, bossName), true end
 				if not p.starts then
+					if not p.ready then o.icon, o.iconSize = BOX, 18 end
 					o.name = "Find " .. p.who.name
 					o.right, o.sub = nil, "For " .. q.name
 				end
 				if p.after then o.sub = "After " .. p.after.name end
 				if p.waiting then o.right, o.color = "Not picked up yet", GREY end
+				if p.low then
+					o.red, o.sub, o.below = true, nil, nil
+					o.right = "Needs level " .. q.minLevel
+				end
 				row(o)
 			end
 		end
@@ -843,6 +859,13 @@ function J.CreateQuestSteps(pane)
 						color = (w.done or w.waiting) and GREY or nil, sub = sub, tip = { name, sub },
 						right = w.waiting and not w.done and "Not picked up yet" or nil })
 				end
+			end
+		end
+		if #plan.inside.later > 0 and fold("laterInside", "Later in a quest line: " .. #plan.inside.later) then
+			for _, l in ipairs(plan.inside.later) do
+				local q = l.quest
+				row({ icon = BOX, iconSize = 18, quest = q, key = q.id .. "l", level = q.level, name = q.name, color = GREY,
+					sub = l.after and ("After " .. l.after.name) or leadText(l.lead, l.leadName) })
 			end
 		end
 		if y == 0 then view:Note("Nothing to do in here for you right now.") end

@@ -289,7 +289,7 @@ local function build(plan, prog, bosses, requirements, inTier, inst, players)
 	local out = {
 		names = names,            -- quest id -> name
 		before = { places = {}, dungeons = {}, bring = {}, ready = {}, entry = {}, toDo = 0 },
-		inside = { people = {}, bosses = {}, rest = {}, left = 0, done = 0 },
+		inside = { people = {}, bosses = {}, rest = {}, later = {}, left = 0, done = 0 },
 		handIn = { places = {}, count = 0, elsewhere = {}, elsewhereCount = 0 },
 		again = { lines = {} },
 		trade = { groups = {}, count = 0, ready = 0 },
@@ -339,6 +339,11 @@ local function build(plan, prog, bosses, requirements, inTier, inst, players)
 				and (leads[id].state == Q.AVAILABLE or mine(leads[id].state)) then coming[id] = 2 end
 		end
 	end
+	-- One whose line goes through another instance first isn't for the coming visit.
+	local far = {}
+	for id in pairs(coming) do
+		if coming[id] == 2 and leads[id] and #leads[id].through > 0 then far[id] = true end
+	end
 	-- The next one of a line that's offered inside, by someone the one before ends with in there.
 	local after = {}
 	local grew = true
@@ -349,7 +354,7 @@ local function build(plan, prog, bosses, requirements, inTier, inst, players)
 			local q = plan.quests[n.prev]
 			if q and coming[q.id] and q.endIn and not coming[id] and states[id] == Q.PREREQ and n.startIn and n.kind == 1
 				and inTier(n) and bit.band(n.flags, J.TRADE_IN) == 0 then
-				coming[id], after[id] = 3, q
+				coming[id], after[id], far[id] = 3, q, far[q.id]
 				grew = true
 			end
 		end
@@ -370,6 +375,7 @@ local function build(plan, prog, bosses, requirements, inTier, inst, players)
 		end
 	end
 
+	local lowInside = {} -- quests that start in there, for a higher level
 	-- A boss to kill: goals, what quests need of it; drops, the quests an item of it starts.
 	local bossRows = {}
 	local function bossRow(key)
@@ -407,7 +413,7 @@ local function build(plan, prog, bosses, requirements, inTier, inst, players)
 					table.insert(place(out.before.places, placeOf(q.giver)).rows, { quest = q, low = low, giver = q.giver })
 					if not low then out.before.toDo = out.before.toDo + 1 end
 				elseif state == Q.LOW_LEVEL then
-					table.insert(place(out.before.places, "Starts inside").rows, { quest = q, low = true, giver = q.giver })
+					table.insert(lowInside, { quest = q, low = true, who = q.giver, starts = true })
 				elseif state == Q.PREREQ and lead and not lead.visit then
 					local first = plan.quests[lead.id]
 					local giver = lead.giver or (first and first.giver)
@@ -450,7 +456,10 @@ local function build(plan, prog, bosses, requirements, inTier, inst, players)
 		end
 
 		-- Inside.
-		if coming[id] then
+		if far[id] then
+			table.insert(out.inside.later, { quest = q, after = after[id], lead = lead,
+				leadName = lead and (lead.name or plan.quests[lead.id] and plan.quests[lead.id].name) })
+		elseif coming[id] then
 			if not entryQuest[id] then fromElsewhere(q) end
 			local waiting = coming[id] ~= 1
 			local counted = false
@@ -550,6 +559,9 @@ local function build(plan, prog, bosses, requirements, inTier, inst, players)
 		if a.open ~= b.open then return a.open > b.open end
 		return a.at < b.at
 	end)
+
+	-- Those you're too low for after the others, and not counted.
+	for _, row in ipairs(lowInside) do table.insert(out.inside.people, row) end
 
 	-- Bosses in the order of the boss list.
 	for _, row in pairs(bossRows) do
