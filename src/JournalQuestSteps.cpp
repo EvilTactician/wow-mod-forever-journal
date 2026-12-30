@@ -549,6 +549,17 @@ namespace Journal::QuestSteps
                 return false;
             if (q->GetRequiredSkill() && !player->HasSkill(q->GetRequiredSkill()))
                 return false;
+            // One that follows another class's: Quel'Serrar, after a book only warriors and paladins can read.
+            Quest const* needs = q;
+            for (uint8 i = 0; i < 40 && needs->GetPrevQuestId() > 0; ++i)
+            {
+                uint32 before = uint32(needs->GetPrevQuestId());
+                needs = sObjectMgr->GetQuestTemplate(before);
+                if (!needs || player->IsQuestRewarded(before))
+                    break;
+                if (!player->SatisfyQuestClass(needs, false) || otherClass(StepOf(before).startItem))
+                    return false;
+            }
             // One that follows another profession's.
             Quest const* cur = q;
             for (uint8 i = 0; i < 10; ++i)

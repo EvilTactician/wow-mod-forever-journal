@@ -1,10 +1,10 @@
-# Journal 2.16.14
+# Journal 2.16.15
 
 <div align="center">
 
 ![Interface Version](https://img.shields.io/badge/Interface-30300-blue)
 ![WoW Version](https://img.shields.io/badge/WoW-3.3.5a-orange)
-[![Version](https://img.shields.io/badge/Version-2.16.14-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
+[![Version](https://img.shields.io/badge/Version-2.16.15-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
@@ -167,6 +167,7 @@ rares come last. On the right, the difficulty menu and four tabs:
     log, done, not open to you or for a later stage.
   - **Inside**: who to find in there, the bosses a quest needs in boss order and everything along the
     way, with your counts. A boss that drops the item starting a quest is among the bosses too.
+    Quests whose line goes through another dungeon first are folded away at the end, and not counted.
   - **Hand in**: finished quests by where they're handed in, and the next part each one opens. What
     a quest still needs from another dungeon is here too.
   - **Another run**: quest lines one visit can't finish, run by run, and what the next one takes.
