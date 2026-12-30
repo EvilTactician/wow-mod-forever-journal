@@ -410,7 +410,7 @@ local counts = {}
 local sent = {}
 local echoOnly = false -- a realm without the module: the whisper to yourself just comes back
 local helloFlags = 7679 -- without the quest steps (16384): the plain list; a step further down turns them on
-local questLog, bags, stepStates = {}, {}, "166,0;167,5;L,167,166,1,0,0,18;214,1;215,0;300,4;373,0;400,0;401,5;500,0;501,0"
+local questLog, bags, stepStates = {}, {}, "166,0;167,5;L,167,166,1,0,0,18;214,1;215,0;300,4;373,0;400,0;401,5;500,0;501,0;502,4"
 local lootStage = 3 -- the stage emblems drop by, in HELLO and S
 local emptyLibrary = false -- the J answer: no books read yet
 local function serve(msg)
@@ -501,6 +501,7 @@ local function serve(msg)
 			"N,401,1,22,16,0,o,o,400,0,-,Second Visit", "G,401,C,6,Marshal,Redridge", "O,401,K,639,1,i,6,6,Edwin VanCleef,-",
 			"N,500,1,22,16,0,o,o,0,0,-,Two Places", "G,500,C,6,Marshal,Redridge", "O,500,I,917,2,o,18,1,Holy Thing,-,18", "O,500,K,639,1,i,6,6,Edwin VanCleef,-,0", "B,500,6,3",
 			"N,501,1,22,16,512,o,o,0,0,-,Only For Twentyfive", "G,501,C,6,Marshal,Redridge", "O,501,K,639,1,i,6,6,Edwin VanCleef,-,0",
+			"N,502,1,22,60,0,i,o,0,0,-,Early Inside", "G,502,I,2875,Old Book,-", "D,502,M,0,-1,-", "E,502,C,5,Baros Alexston,Stormwind City",
 			"V,400/401" })
 	elseif cmd == "QP" then
 		local rows = {}
@@ -1877,7 +1878,7 @@ step("quests step by step", function ()
 	assert(textShown("The Defias Brotherhood") and textShown("Needs level 60") and textShown("%[22%]"), "before rows missing")
 	assert(textShown("Goes through Scarlet Monastery"), "the dungeon on the way to a quest missing")
 	assert(not textShown("Only For Twentyfive"), "a quest for another group size listed")
-	assert(not textShown("The Unsent Letter"), "a quest that starts inside listed under before")
+	assert(not textShown("The Unsent Letter") and not textShown("Early Inside"), "a quest that starts inside listed under before")
 	local function open(title)
 		local box = find(function (f) return f.__kind == "Button" and type(rawget(f, "title")) == "table" and f.title.__text:find(title) and f:IsVisible() end)
 		assert(box, title .. " box missing")
@@ -1888,6 +1889,8 @@ step("quests step by step", function ()
 	assert(textShown("The Unsent Letter") and textShown("^Drops from Edwin VanCleef$") and textShown("^Finish this inside$") and textShown("^Edwin VanCleef$") and textShown("^For .*%. Drops the start of The Unsent Letter$") and textShown("Red Silk Bandana.*3/10")
 		and textShown("Defias Miner.*1/4") and textShown("^For .*Oh Brother")
 		and textShown("^Not picked up yet$"), "inside rows or counts missing")
+	local early = find(function (f) return f.__kind == "Button" and type(rawget(f, "name")) == "table" and f.name.__text == "Early Inside" and f:IsVisible() end)
+	assert(early and early.right.__text == "Needs level 60", "a quest that starts inside for a higher level not under inside")
 	open("Another run")
 	assert(textShown("^Run 1$") and textShown("^Run 2$"), "runs missing")
 	open("Trade")

@@ -1,10 +1,10 @@
-# Journal 2.16.13
+# Journal 2.16.14
 
 <div align="center">
 
 ![Interface Version](https://img.shields.io/badge/Interface-30300-blue)
 ![WoW Version](https://img.shields.io/badge/WoW-3.3.5a-orange)
-[![Version](https://img.shields.io/badge/Version-2.16.13-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
+[![Version](https://img.shields.io/badge/Version-2.16.14-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
@@ -161,7 +161,8 @@ rares come last. On the right, the difficulty menu and four tabs:
     A quest further along a chain says how many come first, which dungeons they go through, and flags
     the one you're at. What a quest needs from a dungeon that comes before this one (an earlier
     progression stage, or clearly lower level) is listed first. Quests you're
-    too low for are red with the level they need. Also what lets you in (keys, attunements, the
+    too low for are red with the level they need (under Inside if they start in there), and not
+    counted. Also what lets you in (keys, attunements, the
     progression stage), what to bring for a quest given inside, and folded away what's ready in your
     log, done, not open to you or for a later stage.
   - **Inside**: who to find in there, the bosses a quest needs in boss order and everything along the

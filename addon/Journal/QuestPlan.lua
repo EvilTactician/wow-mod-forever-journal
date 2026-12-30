@@ -370,6 +370,7 @@ local function build(plan, prog, bosses, requirements, inTier, inst, players)
 		end
 	end
 
+	local lowInside = {} -- quests that start in there, for a higher level
 	-- A boss to kill: goals, what quests need of it; drops, the quests an item of it starts.
 	local bossRows = {}
 	local function bossRow(key)
@@ -407,7 +408,7 @@ local function build(plan, prog, bosses, requirements, inTier, inst, players)
 					table.insert(place(out.before.places, placeOf(q.giver)).rows, { quest = q, low = low, giver = q.giver })
 					if not low then out.before.toDo = out.before.toDo + 1 end
 				elseif state == Q.LOW_LEVEL then
-					table.insert(place(out.before.places, "Starts inside").rows, { quest = q, low = true, giver = q.giver })
+					table.insert(lowInside, { quest = q, low = true, who = q.giver, starts = true })
 				elseif state == Q.PREREQ and lead and not lead.visit then
 					local first = plan.quests[lead.id]
 					local giver = lead.giver or (first and first.giver)
@@ -550,6 +551,9 @@ local function build(plan, prog, bosses, requirements, inTier, inst, players)
 		if a.open ~= b.open then return a.open > b.open end
 		return a.at < b.at
 	end)
+
+	-- Those you're too low for after the others, and not counted.
+	for _, row in ipairs(lowInside) do table.insert(out.inside.people, row) end
 
 	-- Bosses in the order of the boss list.
 	for _, row in pairs(bossRows) do

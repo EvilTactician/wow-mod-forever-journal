@@ -782,6 +782,10 @@ function J.CreateQuestSteps(pane)
 				end
 				if p.after then o.sub = "After " .. p.after.name end
 				if p.waiting then o.right, o.color = "Not picked up yet", GREY end
+				if p.low then
+					o.red, o.sub = true, nil
+					o.right = "Needs level " .. q.minLevel
+				end
 				row(o)
 			end
 		end
