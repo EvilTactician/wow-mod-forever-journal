@@ -1,5 +1,6 @@
 -- An instance's page: on the left its art, name and levels over the boss list (split into the
--- Dungeon Finder's wings, rares last, a check on bosses killed this lockout); on the right the
+-- Dungeon Finder's wings, rares last, a check on bosses killed this lockout; on the Loot tab the
+-- ordinary enemies too, when they drop something of the instance's own); on the right the
 -- tabs (Overview, Abilities, Loot, Quests) and the difficulty menu. The tabs' contents live in
 -- Overview.lua, Abilities.lua, Loot.lua and Quests.lua.
 
@@ -125,6 +126,7 @@ local function makeBossRow()
 	b:SetScript("OnClick", function (self)
 		local tab = J.view.tab
 		if tab == "quests" or tab == "overview" or not J.view.boss then tab = "overview" end
+		if self.boss.ordinary then tab = "loot" end
 		J.Show({ boss = self.boss.key, tab = tab })
 	end)
 	return b
@@ -223,6 +225,19 @@ local function setHeaderArt(inst)
 	end
 end
 
+-- "<instance>:<difficulty>" -> do its ordinary enemies drop anything listed? nil until asked.
+local ordinaryLoot = {}
+J.On("CACHE_RESET", function () ordinaryLoot = {} end)
+
+local function wingHeader(y, width, text, extra)
+	local w = wingRows:Get()
+	w:ClearAllPoints()
+	w:SetPoint("TOPLEFT", list.content, "TOPLEFT", 0, -y)
+	w:SetWidth(width)
+	w.text:SetText(text)
+	w.extra:SetText(extra)
+end
+
 local function layoutBosses(inst, bosses, variant, st)
 	wingRows:Reset()
 	bossRows:Reset()
@@ -236,17 +251,11 @@ local function layoutBosses(inst, bosses, variant, st)
 			local wingKey = boss.rare and "rares" or boss.wing
 			if wingKey ~= currentWing and (boss.rare or #inst.wings > 0) then
 				currentWing = wingKey
-				local w = wingRows:Get()
-				w:ClearAllPoints()
-				w:SetPoint("TOPLEFT", list.content, "TOPLEFT", 0, -y)
-				w:SetWidth(width)
 				if boss.rare then
-					w.text:SetText("Rares")
-					w.extra:SetText("")
+					wingHeader(y, width, "Rares", "")
 				else
 					local wing = inst.wings[boss.wing + 1]
-					w.text:SetText(wing and wing.name or "")
-					w.extra:SetText(wing and ((wing.minLevel == wing.maxLevel and wing.minLevel or (wing.minLevel .. "-" .. wing.maxLevel))
+					wingHeader(y, width, wing and wing.name or "", wing and ((wing.minLevel == wing.maxLevel and wing.minLevel or (wing.minLevel .. "-" .. wing.maxLevel))
 						.. ((wing.targetLevel or 0) > 0 and (", best ~" .. wing.targetLevel) or "")) or "")
 				end
 				y = y + WING_ROW + 2
@@ -275,6 +284,23 @@ local function layoutBosses(inst, bosses, variant, st)
 			setShown(b.selected, J.view.boss == boss.key)
 			y = y + BOSS_ROW
 		end
+	end
+	if J.view.tab == "loot" and (ordinaryLoot[inst.id .. ":" .. variant.id] or J.view.boss == J.ORDINARY.key) then
+		wingHeader(y, width, "Other loot", "")
+		y = y + WING_ROW + 2
+		local b = bossRows:Get()
+		b.boss = J.ORDINARY
+		b:ClearAllPoints()
+		b:SetPoint("TOPLEFT", list.content, "TOPLEFT", 0, -y)
+		b:SetWidth(width)
+		b.badge:SetTexture("Interface\\Icons\\INV_Misc_Bag_10")
+		b.badge:SetVertexColor(1, 1, 1)
+		b.num:SetText("")
+		b.text:SetText(J.ORDINARY.name)
+		b.text:SetTextColor(1, 1, 1)
+		b.check:Hide()
+		setShown(b.selected, J.view.boss == J.ORDINARY.key)
+		y = y + BOSS_ROW
 	end
 	list:SetContentHeight(y)
 	return killedCount, total
@@ -312,12 +338,14 @@ function page:Refresh()
 	setShown(header.lock, locked)
 	header.art:SetDesaturated(locked)
 
+	-- The ordinary enemies have a Loot tab only.
+	if v.boss == J.ORDINARY.key and v.tab ~= "loot" then v.boss = nil end
 	-- Tabs: Abilities only with a boss picked.
 	if not v.boss and v.tab == "abilities" then v.tab = "overview" end
 	for key, tab in pairs(tabs) do
 		tab:SetSelected(key == v.tab)
 		if key == "abilities" then
-			if v.boss then tab:Enable() else tab:Disable() end
+			if v.boss and v.boss ~= J.ORDINARY.key then tab:Enable() else tab:Disable() end
 		end
 	end
 
@@ -327,7 +355,7 @@ function page:Refresh()
 		bosses = bosses or {}
 		J.currentBosses = bosses
 		ctx.bosses = bosses
-		ctx.boss = nil
+		ctx.boss = v.boss == J.ORDINARY.key and J.ORDINARY or nil
 		for _, b in ipairs(bosses) do
 			if b.key == v.boss then ctx.boss = b end
 		end
@@ -335,6 +363,16 @@ function page:Refresh()
 		J.UpdateCrumbs()
 		layoutBosses(inst, bosses, variant, ctx.status and ctx.status.inst == inst.id and ctx.status.value or nil)
 		refreshPane()
+		local ordinaryKey = inst.id .. ":" .. variant.id
+		if v.tab == "loot" and ordinaryLoot[ordinaryKey] == nil then
+			J.LoadLoot(inst, J.ORDINARY.key, variant, function (items)
+				if not items then return end
+				ordinaryLoot[ordinaryKey] = #items > 0
+				if #items > 0 and J.view.instance == inst.id and ctx.variant == variant then
+					layoutBosses(inst, bosses, variant, ctx.status and ctx.status.inst == inst.id and ctx.status.value or nil)
+				end
+			end)
+		end
 		J.LoadStatus(inst, function (st)
 			if J.view.instance ~= inst.id or not st then return end
 			ctx.status = { inst = inst.id, value = st }

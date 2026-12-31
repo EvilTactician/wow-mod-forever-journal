@@ -459,6 +459,12 @@ local function serve(msg)
 			"U,646,19,1,2000,1,Defias Companion", "E,646,7778,300", "S,646,6432,1024,0",
 			"R,Gives a Defias Coin to everyone in the group.",
 		})
+	elseif cmd == "L" and args[4] == "1000" then
+		list("L", req, args[3] .. ":1000:" .. args[5] .. ":4", {
+			"0,1729,Defias Evoker", "0,1732,Defias Squallshaper",
+			"16697,400,0,1,1,3,4,1,9,58,53,1000,Devout Bracers,0,0,0,1729-400_1732-100,3",
+			"16696,200,0,1,1,3,4,1,6,58,53,1000,Devout Belt,0,0,0,1732-200,1",
+		})
 	elseif cmd == "L" then
 		list("L", req, args[3] .. ":" .. args[4] .. ":" .. args[5] .. ":8", {
 			"5191,1650,16,1,1,3,2,7,13,24,19,6,Cruel Barb,0",
@@ -546,7 +552,7 @@ local function serve(msg)
 	elseif cmd == "M" then
 		reply("M:" .. req .. ":ok:Westfall (42%2C 72)%2C 120 yards away")
 	elseif cmd == "F" then
-		list("F", req, "3", { "I,6", "B,6,6", "L,6,6,0,5191,1650,3" })
+		list("F", req, "4", { "I,6", "B,6,6", "L,6,6,0,5191,1650,3", "L,6,1000,0,16697,400,3,Devout Bracers" })
 	elseif cmd == "C" then
 		local rows = {
 			M = { "458,284,5656,1,1,0,1,0", "470,308,2411,1,1,0,1,0", "32244,22720,25475,3,6,0,1,8",
@@ -891,6 +897,26 @@ step("every boss's loot", function ()
 	for i = from + 1, #sent do if sent[i]:match("^L:%d+:6:all:0$") then asked = true end end
 	assert(asked, "every-boss loot not asked")
 	assert(textShown("Edwin VanCleef|r"), "boss name missing from every-boss rows")
+	-- the enemies that aren't bosses: a row on the Loot tab only
+	assert(not textShown("Defias Evoker"), "ordinary enemies' loot among the bosses'")
+	local row = find(function (f) return f.__kind == "Button" and rawget(f, "boss") == J.ORDINARY and f:IsVisible() end)
+	assert(row and textShown("^Ordinary enemies$") and textShown("^Other loot$"), "no row for the ordinary enemies")
+	local class = JournalCharDB.lootClass
+	JournalCharDB.lootClass = false
+	row.__scripts.OnClick(row)
+	tick(0.5)
+	assert(J.view.boss == 1000 and J.view.tab == "loot" and textShown("^Devout Bracers$"), "ordinary enemies' loot missing")
+	assert(textShown("Defias Evoker and 2 others|r") and textShown("Defias Squallshaper|r"), "who drops it missing")
+	local drop = find(function (f) return f.__kind == "Button" and rawget(f, "data") and f.data.item == 16697 and f:IsVisible() end)
+	drop.__scripts.OnEnter(drop)
+	local lines = table.concat(tipLines, "\n")
+	assert(lines:find("Dropped by:") and lines:find("Defias Squallshaper") and lines:find("and 1 more"), "droppers missing from the tooltip: " .. lines)
+	J.Show({ tab = "overview" })
+	tick(0.5)
+	JournalCharDB.lootClass = class
+	assert(not J.view.boss and not textShown("^Ordinary enemies$"), "ordinary enemies outside the Loot tab")
+	J.Show({ boss = false, tab = "loot" })
+	tick(0.5)
 end)
 
 step("quests: status, rewards, objectives, map flag", function ()
@@ -927,6 +953,26 @@ step("search: instances, bosses, loot", function ()
 	item.__scripts.OnClick(item)
 	tick(0.5)
 	assert(J.view.tab == "loot" and J.view.boss == 6, "result didn't open the boss's loot")
+	-- an item the client hasn't cached: the server's name, and where it drops
+	local function search()
+		J.searchBox:SetFocus()
+		J.searchBox:SetText("")
+		J.searchBox.__scripts.OnTextChanged(J.searchBox)
+		J.searchBox:SetText("vanc")
+		J.searchBox.__scripts.OnTextChanged(J.searchBox)
+		tick(1)
+	end
+	search()
+	assert(textShown("^Devout Bracers$") and not textShown("^item %d"), "a search result without its name")
+	assert(textShown("^4%% %- Ordinary enemies, "), "an ordinary enemies' result doesn't say so")
+	items[16697] = { "Localized Bracers", 3 }
+	J.Fire("ITEM_INFO")
+	assert(textShown("^Localized Bracers$"), "results not redrawn when a name arrives")
+	items[16697] = nil
+	local trash = find(function (f) return f.__kind == "Button" and rawget(f, "item") == 16697 and f:IsVisible() end)
+	trash.__scripts.OnClick(trash)
+	tick(0.5)
+	assert(J.view.tab == "loot" and J.view.boss == 1000, "result didn't open the ordinary enemies' loot")
 end)
 
 step("Naxxramas: 40 player tab under classic", function ()
