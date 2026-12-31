@@ -154,6 +154,7 @@ namespace Journal::QuestSteps
             uint32 entry;       // what it asks for, 0 for something done
             uint32 map;         // where it is
             uint32 creature;    // the boss it takes, 0 for none
+            char const* source = nullptr; // what it comes from, where the data can't say
         };
         constexpr GoalOverride GOALS[] =
         {
@@ -180,6 +181,7 @@ namespace Journal::QuestSteps
             { 8961, 21989, 1, 0 },                                  // the Cinder of Cynders, from a duke in Silithus
             { 6981, 0, 1, 0 }, { 2843, 0, 0, 0 }, { 8240, 0, 0, 0 }, // Ratchet; Scooty; the Altar of Zanza
             { 4121, 11286, 0, 0 },                                  // Grark Lorkrub's Thorium Shackles
+            { 9692, 24225, 389, 0, "Zelemar the Wrathful: click the Blood Filled Orb" }, // only the orb brings him in
             { 9831, 24514, 555, 0 }, { 9832, 24487, 545, 0 }, { 9832, 24488, 552, 0 }, // the Arcane Containers' key fragments
         };
 
@@ -1082,6 +1084,8 @@ namespace Journal::QuestSteps
                             Index::Place place;
                             goal.maps = { o.map };
                             goal.questItem = true;
+                            if (o.source)
+                                goal.source = o.source;
                             if (!o.creature)
                                 continue;
                             if (Index::FindBossOf(o.creature, place))
@@ -1339,7 +1343,7 @@ namespace Journal::QuestSteps
                 bool inside = GoalInside(q, goal, shown.map, startsInside);
                 rows.push_back(Acore::StringFormat("O,{},{},{},{},{},{},{},{},{},{}", questId, goal.kind, goal.entry, goal.count,
                     inside ? 'i' : 'o', boss.first, boss.second, Escape(goal.name, 60),
-                    Escape(goal.source, 40), inside ? 0 : GoalElsewhere(questId, goal, shown.map)));
+                    Escape(goal.source, 60), inside ? 0 : GoalElsewhere(questId, goal, shown.map)));
                 if (goal.allBosses)
                     for (auto const& [inst, key] : goal.bosses)
                         if (inst != boss.first || int32(key) != boss.second)
