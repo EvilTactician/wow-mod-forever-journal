@@ -1952,6 +1952,32 @@ step("quests step by step", function ()
 	assert(textShown("Nothing to hand in yet"), "hand in isn't empty")
 	assert(textShown("Before you can hand in: Scarlet Monastery") and textShown("2 Holy Thing"), "what another dungeon still has missing")
 
+	-- A boss's button opens the loot; any other opens the step that lists the quest.
+	local show = find(function (f) return f.__kind == "Button" and type(rawget(f, "name")) == "table" and tostring(f.name.__text):find("2 Holy Thing") and f:IsVisible() end)
+	show.button.__scripts.OnClick(show.button)
+	tick(1)
+	assert(J.view.instance == 18 and J.view.tab == "loot" and not J.questWanted, "Show boss didn't open the other dungeon's loot")
+	local function onStep(title)
+		return find(function (f) return f.__kind == "Button" and f.selected and type(rawget(f, "title")) == "table" and tostring(f.title.__text):find(title) and f:IsVisible() end)
+	end
+	J.questWanted = { instance = 6, ids = { [214] = true } }
+	J.OpenInstance(6, { tab = "quests" })
+	tick(1)
+	assert(onStep("2%. Inside") and not J.questWanted, "sent for a quest in the log, it isn't on Inside")
+	J.questWanted = { instance = 6, ids = { [166] = true } }
+	J.OpenInstance(6, { tab = "quests" })
+	tick(1)
+	assert(onStep("1%. Before") and not J.questWanted, "sent for a quest to pick up, it isn't on Before")
+	local A, B = { id = 1 }, { id = 2 }
+	local function stepFor(rest, before, id)
+		return J.QuestPlanStepFor({ inside = { bosses = {}, people = {}, rest = rest }, before = { places = { { rows = before } } } }, { [id] = true })
+	end
+	assert(stepFor({ { quest = A } }, { { quest = B } }, 1) == "inside", "a quest in the log isn't shown inside")
+	assert(stepFor({ { quest = A } }, { { quest = A, finish = true } }, 1) == "inside", "a quest with more to do outside isn't shown inside")
+	assert(stepFor({ { quest = A, waiting = true } }, { { quest = A } }, 1) == "before", "a quest to pick up isn't shown under before")
+	assert(stepFor({ { quest = A, waiting = true } }, { { quest = B } }, 1) == "inside", "a quest only listed inside isn't shown there")
+	assert(stepFor({ { quest = A } }, {}, 2) == nil, "a quest that isn't listed has a step")
+
 	-- Opening a quest asks for that one, once.
 	open("Before")
 	from = #sent
@@ -2012,6 +2038,26 @@ step("quests step by step", function ()
 	tick(0.5)
 	open("Hand in")
 	assert(textShown("^Red Silk Bandanas$") and textShown("Scout Riell"), "finished quest not under hand in")
+
+	-- Quests under a collapsed heading don't show in the log: asked again when their number changes,
+	-- and when the answer is a few seconds old.
+	local function asksAfter(seconds)
+		tick(seconds)
+		local before = #sent
+		J.Fire("QUESTS_CHANGED")
+		tick(0.5)
+		for i = before + 1, #sent do if sent[i]:match("^QP") then return true end end
+		return false
+	end
+	local entries, title, count = GetNumQuestLogEntries, GetQuestLogTitle, 3
+	function GetNumQuestLogEntries() return #questLog + 1, count end
+	function GetQuestLogTitle(i) if i > #questLog then return "Paladin", 0, nil, nil, 1, 1 end return title(i) end
+	assert(asksAfter(0) and not asksAfter(0), "a collapsed heading asks over and over")
+	count = 4
+	assert(asksAfter(0), "a quest picked up under a collapsed heading goes unseen")
+	assert(asksAfter(6), "a quest finished under a collapsed heading goes unseen")
+	GetNumQuestLogEntries, GetQuestLogTitle = entries, title
+	assert(asksAfter(0) and not asksAfter(6), "asked again with the same quests and nothing hidden")
 
 	-- Opened again: the same page and tab, on the step that fits by then.
 	open("Trade")

@@ -631,10 +631,11 @@ function J.CreateQuestSteps(pane)
 			for _, r in ipairs(p.rows) do
 				local k = r.goal.entry > 0 and (r.goal.entry .. ":" .. r.goal.count) or ("q" .. r.quest.id)
 				if not seen[k] then
-					seen[k] = { row = r, names = {} }
+					seen[k] = { row = r, names = {}, ids = {} }
 					table.insert(order, seen[k])
 				end
 				table.insert(seen[k].names, r.quest.name)
+				seen[k].ids[r.quest.id] = true
 			end
 			for _, m in ipairs(order) do
 				local r, g = m.row, m.row.goal
@@ -642,7 +643,10 @@ function J.CreateQuestSteps(pane)
 				local what, sub = J.GoalText(r.quest, g), "For " .. table.concat(m.names, ", ")
 				row({ icon = boss and SKULL or BOX, iconSize = boss and 22 or 18, quest = r.quest, key = r.quest.id .. "e" .. g.entry,
 					name = what, sub = sub, tip = { what, sub }, button = boss and "Show boss" or "Show",
-					onButton = function () J.OpenInstance(p.instance.id, { boss = boss, tab = boss and "loot" or "quests" }) end })
+					onButton = function ()
+						if not boss then J.questWanted = { instance = p.instance.id, ids = m.ids } end
+						J.OpenInstance(p.instance.id, { boss = boss, tab = boss and "loot" or "quests" })
+					end })
 			end
 		end
 	end
@@ -1050,7 +1054,7 @@ function J.CreateQuestSteps(pane)
 			b.line:SetText(summary(plan, key))
 			b:SetScript("OnClick", function ()
 				PlaySound("igCharacterInfoTab")
-				view.step, view.open, view.guessed = key, nil, nil
+				view.step, view.open, view.guessed, view.wanted = key, nil, nil, nil
 				scroll:ScrollToTop()
 				view:Render()
 			end)
@@ -1066,11 +1070,16 @@ function J.CreateQuestSteps(pane)
 		self.asked = (self.asked or 0) + 1
 		local mine = self.asked
 		if self.key ~= key then
-			self.key, self.step, self.open, self.plan = key, nil, nil, nil
+			self.key, self.step, self.open, self.plan, self.wanted = key, nil, nil, nil, nil
 			self.opened = {}
 			scroll:ScrollToTop()
 		end
 		if J.questStep then self.step, self.open, self.guessed, J.questStep = J.questStep, nil, nil, nil end
+		-- Sent here for a quest of another dungeon's page: on the step that lists it.
+		if J.questWanted then
+			if J.questWanted.instance == ctx.inst.id then self.step, self.open, self.wanted = nil, nil, J.questWanted.ids end
+			J.questWanted = nil
+		end
 		self.bosses = ctx.bosses
 		J.QuestPlanFor(ctx, function (plan)
 			if mine ~= self.asked then return end
@@ -1083,6 +1092,9 @@ function J.CreateQuestSteps(pane)
 				self.plan = plan
 				-- What lets you in comes a moment later than the rest, and can change where to start.
 				local status = ctx.status and ctx.status.inst == ctx.inst.id or false
+				if self.wanted then
+					self.step, self.guessed, self.wanted = J.QuestPlanStepFor(plan, self.wanted), nil, nil
+				end
 				if not self.step or self.guessed and status then
 					self.step, self.guessed = J.QuestPlanStep(plan, inside), not status
 				end

@@ -70,14 +70,23 @@ local function loadSteps(inst, done)
 	end)
 end
 
--- Which quests are in the log and which of them are done: the server is only asked again when this changes.
+local HIDDEN_AGE = 5 -- seconds an answer serves while a collapsed heading hides quests
+
+-- Which quests are in the log and which of them are done: the server is only asked again when this
+-- changes. Second, whether collapsed headings hide any: what happens to those doesn't show.
 local function logKey()
-	local parts = { UnitLevel("player") or 0 }
-	for i = 1, (GetNumQuestLogEntries()) do
-		local _, _, _, _, header, _, complete, _, id = GetQuestLogTitle(i)
-		if not header and id then table.insert(parts, id .. (complete and complete > 0 and "+" or "")) end
+	local entries, quests = GetNumQuestLogEntries()
+	local parts = { UnitLevel("player") or 0, "n" .. (quests or 0) }
+	local hidden = false
+	for i = 1, entries do
+		local _, _, _, _, header, collapsed, complete, _, id = GetQuestLogTitle(i)
+		if header then
+			hidden = hidden or collapsed and true or false
+		elseif id then
+			table.insert(parts, id .. (complete and complete > 0 and "+" or ""))
+		end
 	end
-	return table.concat(parts, ",")
+	return table.concat(parts, ","), hidden
 end
 
 local function parseProgress(result)
@@ -96,12 +105,12 @@ local function parseProgress(result)
 end
 
 local function loadProgress(inst, done)
-	local key = logKey()
+	local key, hidden = logKey()
 	local have = progress[inst.id]
-	if have and have.log == key then done(have) return end
+	if have and have.log == key and (not hidden or GetTime() - have.at < HIDDEN_AGE) then done(have) return end
 	J.Fetch("QP" .. inst.id, "QP", { tostring(inst.id) }, parseProgress, function (value)
 		if value then
-			value.log = key
+			value.log, value.at = key, GetTime()
 			detail = {} -- a chain's steps may have been done
 			progress[inst.id] = value
 		end
@@ -648,4 +657,31 @@ function J.QuestPlanStep(plan, inThere)
 	if plan.inside.left > 0 then return "inside" end
 	if #plan.again.lines > 0 then return "again" end
 	return "before"
+end
+
+-- The step that lists any of some quests (a set of ids): inside when there's something to do for
+-- them in there by now, else where they're picked up; nil when they're on neither.
+function J.QuestPlanStepFor(plan, ids)
+	local waiting = false
+	local function toDo(quest, done, wait)
+		if not ids[quest.id] then return false end
+		waiting = true
+		return not done and not wait
+	end
+	for _, b in ipairs(plan.inside.bosses) do
+		for _, g in ipairs(b.goals) do
+			if toDo(g.quest, g.goal.done, g.waiting) then return "inside" end
+		end
+	end
+	for _, list in ipairs({ plan.inside.rest, plan.inside.people }) do
+		for _, r in ipairs(list) do
+			if toDo(r.quest, r.done, r.waiting) then return "inside" end
+		end
+	end
+	for _, p in ipairs(plan.before.places) do
+		for _, r in ipairs(p.rows) do
+			if ids[r.quest.id] then return "before" end
+		end
+	end
+	return waiting and "inside" or nil
 end
