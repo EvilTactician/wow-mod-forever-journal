@@ -2039,6 +2039,26 @@ step("quests step by step", function ()
 	open("Hand in")
 	assert(textShown("^Red Silk Bandanas$") and textShown("Scout Riell"), "finished quest not under hand in")
 
+	-- Quests under a collapsed heading don't show in the log: asked again when their number changes,
+	-- and when the answer is a few seconds old.
+	local function asksAfter(seconds)
+		tick(seconds)
+		local before = #sent
+		J.Fire("QUESTS_CHANGED")
+		tick(0.5)
+		for i = before + 1, #sent do if sent[i]:match("^QP") then return true end end
+		return false
+	end
+	local entries, title, count = GetNumQuestLogEntries, GetQuestLogTitle, 3
+	function GetNumQuestLogEntries() return #questLog + 1, count end
+	function GetQuestLogTitle(i) if i > #questLog then return "Paladin", 0, nil, nil, 1, 1 end return title(i) end
+	assert(asksAfter(0) and not asksAfter(0), "a collapsed heading asks over and over")
+	count = 4
+	assert(asksAfter(0), "a quest picked up under a collapsed heading goes unseen")
+	assert(asksAfter(6), "a quest finished under a collapsed heading goes unseen")
+	GetNumQuestLogEntries, GetQuestLogTitle = entries, title
+	assert(asksAfter(0) and not asksAfter(6), "asked again with the same quests and nothing hidden")
+
 	-- Opened again: the same page and tab, on the step that fits by then.
 	open("Trade")
 	JournalFrame:Hide()

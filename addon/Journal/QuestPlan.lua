@@ -70,14 +70,23 @@ local function loadSteps(inst, done)
 	end)
 end
 
--- Which quests are in the log and which of them are done: the server is only asked again when this changes.
+local HIDDEN_AGE = 5 -- seconds an answer serves while a collapsed heading hides quests
+
+-- Which quests are in the log and which of them are done: the server is only asked again when this
+-- changes. Second, whether collapsed headings hide any: what happens to those doesn't show.
 local function logKey()
-	local parts = { UnitLevel("player") or 0 }
-	for i = 1, (GetNumQuestLogEntries()) do
-		local _, _, _, _, header, _, complete, _, id = GetQuestLogTitle(i)
-		if not header and id then table.insert(parts, id .. (complete and complete > 0 and "+" or "")) end
+	local entries, quests = GetNumQuestLogEntries()
+	local parts = { UnitLevel("player") or 0, "n" .. (quests or 0) }
+	local hidden = false
+	for i = 1, entries do
+		local _, _, _, _, header, collapsed, complete, _, id = GetQuestLogTitle(i)
+		if header then
+			hidden = hidden or collapsed and true or false
+		elseif id then
+			table.insert(parts, id .. (complete and complete > 0 and "+" or ""))
+		end
 	end
-	return table.concat(parts, ",")
+	return table.concat(parts, ","), hidden
 end
 
 local function parseProgress(result)
@@ -96,12 +105,12 @@ local function parseProgress(result)
 end
 
 local function loadProgress(inst, done)
-	local key = logKey()
+	local key, hidden = logKey()
 	local have = progress[inst.id]
-	if have and have.log == key then done(have) return end
+	if have and have.log == key and (not hidden or GetTime() - have.at < HIDDEN_AGE) then done(have) return end
 	J.Fetch("QP" .. inst.id, "QP", { tostring(inst.id) }, parseProgress, function (value)
 		if value then
-			value.log = key
+			value.log, value.at = key, GetTime()
 			detail = {} -- a chain's steps may have been done
 			progress[inst.id] = value
 		end

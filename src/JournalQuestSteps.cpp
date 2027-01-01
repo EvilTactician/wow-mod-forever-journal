@@ -138,6 +138,7 @@ namespace Journal::QuestSteps
             { 9257, 329 }, { 9269, 329 }, { 9270, 329 }, { 9271, 329 }, // Atiesh, on the Consecrated Earth
             { 9737, 329 }, { 7642, 329 },                           // the eternal flame; Stratholme Holy Water
             { 7629, 289 }, { 7647, 289 }, { 7666, 289 }, { 8258, 289 }, { 9723, 289 }, // the lab and the Great Ossuary; Dark Runes
+            { 8950, 289 },                                          // Dark Runes
             { 5526, 429 }, { 7631, 429 }, { 7643, 429 },            // the Felvine, the Dreadsteed, the Ancient Equine Spirit
             { 7635, 249 }, { 8620, 249 }, { 8620, 409 },            // Onyxia's sinew; chapters of Draconic for Dummies
             { 8728, 469 }, { 9250, 533 },                           // Elementium Ore; the Splinters of Atiesh
