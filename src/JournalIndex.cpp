@@ -49,6 +49,7 @@
 #include <array>
 #include <cmath>
 #include <ctime>
+#include <limits>
 #include <map>
 #include <set>
 #include <tuple>
@@ -65,6 +66,10 @@ namespace Journal::Index
         constexpr uint32 LFG_TYPE_RAID_ID = 2;
         constexpr uint32 LFG_FLAG_SEASONAL_BIT = 0x4;
         constexpr uint32 RARE_KEY_BASE = 100;
+
+        // What L calls the enemies that aren't bosses, and how many of an item's it names.
+        constexpr uint32 ORDINARY_KEY = 1000;
+        constexpr std::size_t MAX_DROPPERS_SHOWN = 5;
         constexpr uint8 WING_RARES = 255;
         constexpr uint8 DIFFICULTY_ANY = 255;
         constexpr uint32 POI_FLAGS = 99;
@@ -74,7 +79,7 @@ namespace Journal::Index
 
         // Bumped when rows the addon keeps under the stamp (instances, bosses, loot) change shape,
         // so it asks for them again.
-        constexpr uint32 DATA_REVISION = 5;
+        constexpr uint32 DATA_REVISION = 7;
 
         // mod-individual-progression states (IndividualProgression.h)
         constexpr uint8 IP_BLACKWING_LAIR = 1;   // passed Molten Core
@@ -155,6 +160,7 @@ namespace Journal::Index
             std::vector<Wing> wings;
             std::vector<Variant> variants;
             std::vector<Boss> bosses;
+            std::map<uint32, uint8> ordinary; // the other enemies spawned in it -> their map difficulties
             std::vector<uint32> quests;
             std::vector<uint32> allQuests; // and the ones listed elsewhere that send the player here too
             // entrance on its continent
@@ -209,6 +215,7 @@ namespace Journal::Index
             std::vector<Instance> instances;
             std::unordered_map<uint32, std::size_t> byId;
             std::unordered_multimap<uint32, std::size_t> byMap;
+            std::unordered_set<uint32> outdoorLoot; // items something outside the journal's instances drops too
             std::unordered_map<uint32, Giver> givers;            // quest -> who starts it
             std::unordered_map<uint32, uint32> questMaps;        // quest -> the map of the instance it's listed under
             std::unordered_map<uint32, std::vector<std::pair<uint32, uint32>>> questInstances; // quest -> every (map, instance) it's done in
@@ -1553,6 +1560,207 @@ namespace Journal::Index
         }
 
 
+        // Every creature a spawn can be. The core kept up to three in the spawn itself (id2, id3) until
+        // the spawn_entry table came, which has them all. Templates, so that either one compiles.
+        template<class Mgr, class Data>
+        std::vector<uint32> EntriesOf(Mgr const& mgr, ObjectGuid::LowType spawnId, Data const& data)
+        {
+            std::vector<uint32> entries = { data.id };
+            auto add = [&entries](uint32 entry)
+            {
+                if (entry && std::find(entries.begin(), entries.end(), entry) == entries.end())
+                    entries.push_back(entry);
+            };
+            if constexpr (requires { data.id2; data.id3; })
+            {
+                add(data.id2);
+                add(data.id3);
+            }
+            else if (auto const* choices = mgr.GetSpawnEntries(SPAWN_TYPE_CREATURE, spawnId))
+                for (auto const& choice : *choices)
+                    add(choice.entry);
+            return entries;
+        }
+
+        // The enemies that aren't bosses or rares, for their loot. Only what's spawned: nothing tells
+        // where a script's summons belong. A holiday's creatures are left out.
+        void BuildOrdinary()
+        {
+            std::unordered_set<uint32> taken;
+            // The bosses of a map with a dungeon and a raid (Blackrock Spire).
+            std::unordered_map<uint32, std::vector<std::size_t>> halves; // boss -> instances
+            for (std::size_t i = 0; i < sData.instances.size(); ++i)
+                for (Boss const& b : sData.instances[i].bosses)
+                {
+                    taken.insert(b.creatures.begin(), b.creatures.end());
+                    if (!b.rare && sData.byMap.count(sData.instances[i].map) > 1)
+                        for (uint32 c : b.creatures)
+                            halves[c].push_back(i);
+                }
+
+            std::unordered_set<uint32> holiday;
+            if (QueryResult result = WorldDatabase.Query("SELECT CAST(guid AS UNSIGNED) FROM game_event_creature WHERE eventEntry > 0"))
+                do
+                    holiday.insert(uint32(result->Fetch()[0].Get<uint64>()));
+                while (result->NextRow());
+
+            // On a map with halves each spawn belongs to the half it's reached from, going from the
+            // bosses to the nearest spawn not reached yet: straight to the nearest boss cuts through floors,
+            // which is also why height counts double.
+            struct Spot { CreatureData const* data; std::size_t instance; float distance; };
+            std::unordered_map<uint32, std::vector<Spot>> spots; // map -> its spawns
+            std::unordered_map<CreatureData const*, std::size_t> halfOf;
+            for (auto const& [spawnId, data] : sObjectMgr->GetAllCreatureData())
+                if (sData.byMap.count(data.mapid) > 1 && !holiday.count(spawnId))
+                    spots[data.mapid].push_back({ &data, SIZE_MAX, std::numeric_limits<float>::max() });
+            for (auto& [mapId, list] : spots)
+            {
+                for (Spot& s : list)
+                    if (auto itr = halves.find(BaseEntry(s.data->id)); itr != halves.end())
+                        for (std::size_t i : itr->second)
+                            if (sData.instances[i].map == mapId)
+                            {
+                                s.instance = i;
+                                s.distance = 0.0f;
+                            }
+                while (!list.empty())
+                {
+                    auto next = std::min_element(list.begin(), list.end(), [](Spot const& a, Spot const& b) { return a.distance < b.distance; });
+                    Spot const s = *next;
+                    *next = list.back();
+                    list.pop_back();
+                    if (s.instance == SIZE_MAX)
+                        break; // none of its bosses is spawned
+                    halfOf[s.data] = s.instance;
+                    for (Spot& o : list)
+                    {
+                        float dx = o.data->posX - s.data->posX, dy = o.data->posY - s.data->posY, dz = 2.0f * (o.data->posZ - s.data->posZ);
+                        if (float d = dx * dx + dy * dy + dz * dz; d < o.distance)
+                        {
+                            o.distance = d;
+                            o.instance = s.instance;
+                        }
+                    }
+                }
+            }
+
+            std::map<std::pair<uint32, uint32>, std::map<std::size_t, uint32>> votes; // map, creature -> half -> spawns
+            std::map<std::pair<uint32, uint32>, uint8> masks;
+            for (auto const& [spawnId, data] : sObjectMgr->GetAllCreatureData())
+            {
+                if (!sData.journalMaps.count(data.mapid) || holiday.count(spawnId))
+                    continue;
+                auto half = halfOf.find(&data);
+                std::size_t instance = half != halfOf.end() ? half->second : sData.byMap.find(data.mapid)->second;
+                for (uint32 id : EntriesOf(*sObjectMgr, spawnId, data))
+                {
+                    uint32 entry = id ? BaseEntry(id) : 0;
+                    if (!entry || taken.count(entry) || !sObjectMgr->GetCreatureTemplate(entry))
+                        continue;
+                    masks[{ data.mapid, entry }] |= data.spawnMask;
+                    ++votes[{ data.mapid, entry }][instance];
+                }
+            }
+            // One half each: where most of them stand.
+            for (auto const& [key, counts] : votes)
+            {
+                auto most = std::max_element(counts.begin(), counts.end(), [](auto const& a, auto const& b) { return a.second < b.second; });
+                sData.instances[most->first].ordinary[key.second] = masks[key];
+            }
+        }
+
+        // What creatures outside the journal's instances drop, to tell a dungeon's own items from the
+        // rest. Read in one go, references of every level: the tables themselves aren't kept.
+        void ReadOutdoorLoot()
+        {
+            std::unordered_set<uint32> tables;
+            for (auto const& [spawnId, data] : sObjectMgr->GetAllCreatureData())
+                if (!sData.journalMaps.count(data.mapid))
+                    for (uint32 id : EntriesOf(*sObjectMgr, spawnId, data))
+                        if (CreatureTemplate const* t = id ? sObjectMgr->GetCreatureTemplate(id) : nullptr)
+                            if (t->lootid)
+                                tables.insert(t->lootid);
+
+            std::vector<uint32> pending;
+            if (QueryResult result = WorldDatabase.Query("SELECT CAST(Entry AS UNSIGNED), CAST(Item AS UNSIGNED), "
+                "CAST(ABS(Reference) AS UNSIGNED) FROM creature_loot_template"))
+                do
+                {
+                    Field* f = result->Fetch();
+                    if (!tables.count(uint32(f[0].Get<uint64>())))
+                        continue;
+                    if (uint32 reference = uint32(f[2].Get<uint64>()))
+                        pending.push_back(reference);
+                    else
+                        sData.outdoorLoot.insert(uint32(f[1].Get<uint64>()));
+                } while (result->NextRow());
+
+            std::unordered_map<uint32, std::vector<std::pair<uint32, uint32>>> references; // -> item, reference
+            if (QueryResult result = WorldDatabase.Query("SELECT CAST(Entry AS UNSIGNED), CAST(Item AS UNSIGNED), "
+                "CAST(ABS(Reference) AS UNSIGNED) FROM reference_loot_template"))
+                do
+                {
+                    Field* f = result->Fetch();
+                    references[uint32(f[0].Get<uint64>())].emplace_back(uint32(f[1].Get<uint64>()), uint32(f[2].Get<uint64>()));
+                } while (result->NextRow());
+            std::unordered_set<uint32> seen;
+            while (!pending.empty())
+            {
+                uint32 reference = pending.back();
+                pending.pop_back();
+                if (!seen.insert(reference).second)
+                    continue;
+                for (auto const& [item, next] : references[reference])
+                {
+                    if (next)
+                        pending.push_back(next);
+                    else
+                        sData.outdoorLoot.insert(item);
+                }
+            }
+        }
+
+        struct OrdinaryPick
+        {
+            Loot::Drop drop; // the best chance of them
+            std::vector<std::pair<float, uint32>> droppers; // chance, creature; best first
+        };
+
+        // What the ordinary enemies drop on a tab that nothing outdoors does, best chance first.
+        std::vector<OrdinaryPick> GatherOrdinary(Instance const& inst, Variant const& v)
+        {
+            std::map<std::pair<uint32, uint32>, OrdinaryPick> byItem; // item, stages
+            for (auto const& [creature, difficulties] : inst.ordinary)
+            {
+                if (!(difficulties & (1 << v.difficulty)))
+                    continue;
+                CreatureTemplate const* t = TemplateFor(creature, v.difficulty, IsRaidMap(inst.map));
+                if (!t || !t->lootid)
+                    continue;
+                for (Loot::Drop const& d : Loot::For(Loot::Store::Creature, t->lootid))
+                {
+                    if (sData.outdoorLoot.count(d.item) || !IsListedItem(sObjectMgr->GetItemTemplate(d.item), d.flags))
+                        continue;
+                    OrdinaryPick& p = byItem[{ d.item, d.stages }];
+                    if (p.droppers.empty() || d.chance > p.drop.chance)
+                        p.drop = d;
+                    p.droppers.emplace_back(d.chance, creature);
+                }
+            }
+            std::vector<OrdinaryPick> picks;
+            picks.reserve(byItem.size());
+            for (auto& [key, p] : byItem)
+            {
+                std::stable_sort(p.droppers.begin(), p.droppers.end(), [](auto const& a, auto const& b) { return a.first > b.first; });
+                picks.push_back(std::move(p));
+            }
+            std::stable_sort(picks.begin(), picks.end(), [](OrdinaryPick const& a, OrdinaryPick const& b)
+            {
+                return a.drop.chance > b.drop.chance;
+            });
+            return picks;
+        }
+
         // Every item the journal lists, for F: lower-case name -> where it drops.
         void BuildSearch()
         {
@@ -1573,6 +1781,20 @@ namespace Journal::Index
                             sData.search.push_back({ Lower(proto->Name1), p.drop.item, inst.id, b.key, v.id,
                                 uint32(std::lround(p.drop.chance * 100.0f)), p.drop.stages, uint8(proto->Quality) });
                         }
+                    }
+            }
+            // The ordinary enemies' after every boss's.
+            for (Instance const& inst : sData.instances)
+            {
+                std::set<std::pair<uint32, uint32>> seen; // item, stages
+                for (Variant const& v : inst.variants)
+                    for (OrdinaryPick const& p : GatherOrdinary(inst, v))
+                    {
+                        if (!seen.emplace(p.drop.item, p.drop.stages).second)
+                            continue;
+                        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(p.drop.item);
+                        sData.search.push_back({ Lower(proto->Name1), p.drop.item, inst.id, ORDINARY_KEY, v.id,
+                            uint32(std::lround(p.drop.chance * 100.0f)), p.drop.stages, uint8(proto->Quality) });
                     }
             }
         }
@@ -1872,6 +2094,8 @@ namespace Journal::Index
 
         BuildBosses(extras);
         BuildRares();
+        BuildOrdinary();
+        ReadOutdoorLoot();
         ReadRewards();
 
         // Abilities and loot for every creature the journal shows, on any tab.
@@ -1897,6 +2121,14 @@ namespace Journal::Index
                         if (uint32 loot = go->GetLootId())
                             objectLoot.insert(loot);
             }
+
+        for (Instance const& inst : sData.instances)
+            for (auto const& [creature, difficulties] : inst.ordinary)
+                for (Variant const& v : inst.variants)
+                    if (difficulties & (1 << v.difficulty))
+                        if (CreatureTemplate const* t = TemplateFor(creature, v.difficulty, IsRaidMap(inst.map)))
+                            if (t->lootid)
+                                creatureLoot.insert(t->lootid);
 
         // Summoned adds are shown (and learned) too.
         Abilities::Load(std::vector<uint32>(bases.begin(), bases.end()));
@@ -1956,9 +2188,15 @@ namespace Journal::Index
                 for (Chest const& c : b.chests)
                     h = Fnv(h, c.entry);
             }
+            for (auto const& [creature, difficulties] : inst.ordinary)
+                h = Fnv(Fnv(h, creature), difficulties);
             for (uint32 q : inst.quests)
                 h = Fnv(h, q);
         }
+        uint32 outdoor = 0; // in no order
+        for (uint32 item : sData.outdoorLoot)
+            outdoor ^= Fnv(2166136261u, item);
+        h = Fnv(h, outdoor);
         h = Loot::Hash(h);
         h = Abilities::Hash(h);
         h = Collections::Hash(h);
@@ -2425,6 +2663,9 @@ namespace Journal::Index
     // classes: the CLASSMASK bits of the classes it is for (a token: those of what it turns into); 0 = any
     // stages: the mod-individual-progression stages it drops at (bit n = stage n); 0 = every one
     // faction: who can loot it, 1 Horde, 2 Alliance, 0 both
+    // The ordinary enemies' (boss 1000) have <droppers>,<count> after that: the best of the creatures
+    // that drop it, as <creature>-<chance x100> joined with '_', and how many do. The creatures' names
+    // come first, as rows of 0,<creature>,<name>.
     void HandleLoot(Player* player, std::string const& req, std::vector<std::string_view> const& args)
     {
         Instance const* inst = FindInstance(args, 2);
@@ -2437,22 +2678,41 @@ namespace Journal::Index
             return;
         }
 
-        std::vector<Pick> picks = GatherLoot(*inst, all, bossKey, *v);
+        auto row = [](Loot::Drop const& d, uint32 boss)
+        {
+            ItemTemplate const* proto = sObjectMgr->GetItemTemplate(d.item);
+            // A drop only there for a quest is that quest's objective, not a token to trade in.
+            bool token = !(d.flags & LOOT_QUEST) && Loot::IsToken(d.item);
+            uint32 flags = d.flags | (token ? uint32(LOOT_TOKEN) : 0u);
+            return Acore::StringFormat("{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}", d.item,
+                uint32(std::lround(d.chance * 100.0f)), flags, d.minCount, d.maxCount, proto->Quality,
+                proto->Class, proto->SubClass, proto->InventoryType, proto->ItemLevel, proto->RequiredLevel, boss,
+                Escape(proto->Name1, 60), Loot::ClassesOf(d.item, token),
+                d.stages == Loot::ALL_STAGES ? 0u : d.stages, FactionOf(proto));
+        };
 
         std::vector<std::string> rows;
-        rows.reserve(picks.size());
-        for (Pick const& p : picks)
+        if (!all && bossKey == ORDINARY_KEY)
         {
-            ItemTemplate const* proto = sObjectMgr->GetItemTemplate(p.drop.item);
-            // A drop only there for a quest is that quest's objective, not a token to trade in.
-            bool token = !(p.drop.flags & LOOT_QUEST) && Loot::IsToken(p.drop.item);
-            uint32 flags = p.drop.flags | (token ? uint32(LOOT_TOKEN) : 0u);
-            rows.push_back(Acore::StringFormat("{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}", p.drop.item,
-                uint32(std::lround(p.drop.chance * 100.0f)), flags, p.drop.minCount, p.drop.maxCount, proto->Quality,
-                proto->Class, proto->SubClass, proto->InventoryType, proto->ItemLevel, proto->RequiredLevel, p.boss,
-                Escape(proto->Name1, 60), Loot::ClassesOf(p.drop.item, token),
-                p.drop.stages == Loot::ALL_STAGES ? 0u : p.drop.stages, FactionOf(proto)));
+            std::vector<std::string> items;
+            std::set<uint32> named;
+            for (OrdinaryPick const& p : GatherOrdinary(*inst, *v))
+            {
+                std::string droppers;
+                for (std::size_t i = 0; i < p.droppers.size() && i < MAX_DROPPERS_SHOWN; ++i)
+                {
+                    auto const& [chance, creature] = p.droppers[i];
+                    droppers += Acore::StringFormat("{}{}-{}", i ? "_" : "", creature, uint32(std::lround(chance * 100.0f)));
+                    if (named.insert(creature).second)
+                        rows.push_back(Acore::StringFormat("0,{},{}", creature, Escape(sObjectMgr->GetCreatureTemplate(creature)->Name, 60)));
+                }
+                items.push_back(Acore::StringFormat("{},{},{}", row(p.drop, ORDINARY_KEY), droppers, p.droppers.size()));
+            }
+            rows.insert(rows.end(), items.begin(), items.end());
         }
+        else
+            for (Pick const& p : GatherLoot(*inst, all, bossKey, *v))
+                rows.push_back(row(p.drop, p.boss));
         Send(player, Acore::StringFormat("LR:{}:{}:{}:{}:{}", req, inst->id, all ? std::string("all") : std::to_string(bossKey), v->id, rows.size()));
         SendRows(player, "LD:" + req, rows);
         Send(player, "LE:" + req);
@@ -2758,7 +3018,7 @@ namespace Journal::Index
     // FR:<req>:<results>, then FD rows (at most 40, instances and bosses first):
     //   I,<instance>
     //   B,<instance>,<boss>
-    //   L,<instance>,<boss>,<variant>,<item>,<chance x100>,<quality>
+    //   L,<instance>,<boss>,<variant>,<item>,<chance x100>,<quality>,<name>
     void HandleSearch(Player* player, std::string const& req, std::vector<std::string_view> const& args)
     {
         std::string text = args.size() > 2 ? Lower(args[2]) : std::string();
@@ -2802,7 +3062,8 @@ namespace Journal::Index
                 break;
             if ((s.stages & stage) && s.name.find(text) != std::string::npos
                 && FactionOf(sObjectMgr->GetItemTemplate(s.item)) != otherFaction && found.emplace(s.instance, s.boss, s.item).second)
-                rows.push_back(Acore::StringFormat("L,{},{},{},{},{},{}", s.instance, s.boss, s.variant, s.item, s.chance, s.quality));
+                rows.push_back(Acore::StringFormat("L,{},{},{},{},{},{},{}", s.instance, s.boss, s.variant, s.item, s.chance, s.quality,
+                    Escape(sObjectMgr->GetItemTemplate(s.item)->Name1, 60)));
         }
         Send(player, "FR:" + req + ":" + std::to_string(rows.size()));
         SendRows(player, "FD:" + req, rows);

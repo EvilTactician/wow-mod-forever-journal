@@ -161,7 +161,9 @@ function J.UpdateCrumbs()
 		local inst = J.Instance(v.instance)
 		if inst then
 			table.insert(list, { text = inst.name, go = function () J.Show({ boss = false, tab = "overview" }) end })
-			if v.boss and J.currentBosses then
+			if v.boss == J.ORDINARY.key then
+				table.insert(list, { text = J.ORDINARY.name })
+			elseif v.boss and J.currentBosses then
 				for _, b in ipairs(J.currentBosses) do
 					if b.key == v.boss then table.insert(list, { text = b.name }) break end
 				end
@@ -255,7 +257,10 @@ end
 local noResults = results:CreateFontString(nil, "OVERLAY", "GameFontDisable")
 noResults:SetPoint("TOP", results, "TOP", 0, -12)
 
+local lastResults, lastResultsText
+
 local function showResults(list, text)
+	lastResults, lastResultsText = list, text
 	if not search:HasFocus() and search:GetText() == "" then results:Hide() return end
 	list = list or {}
 	J.LoadInstances(function (byId)
@@ -292,9 +297,9 @@ local function showResults(list, text)
 					b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
 					local name = GetItemInfo(r.item)
 					local cr, cg, cb = J.QualityColor(r.quality)
-					b.text:SetText(name or ("item " .. r.item))
+					b.text:SetText(name or r.name or ("item " .. r.item))
 					b.text:SetTextColor(cr, cg, cb)
-					b.sub:SetText(J.Chance(r.chance) .. " - " .. inst.name)
+					b.sub:SetText(J.Chance(r.chance) .. " - " .. (r.boss == J.ORDINARY.key and (J.ORDINARY.name .. ", ") or "") .. inst.name)
 					if not name then J.QueryItem(r.item) end
 					b.go = function () J.OpenInstance(inst.id, { boss = r.boss, variant = r.variant, tab = "loot" }) end
 					J.LoadBosses(inst, function (bosses)
@@ -318,6 +323,11 @@ local function showResults(list, text)
 		results:Show()
 	end)
 end
+
+-- A name the client didn't have yet arrived.
+J.On("ITEM_INFO", function ()
+	if results:IsShown() and lastResults and search:GetText() == lastResultsText then showResults(lastResults, lastResultsText) end
+end)
 
 local lastText = ""
 search:SetScript("OnTextChanged", function (self)

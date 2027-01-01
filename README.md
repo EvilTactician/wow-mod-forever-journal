@@ -1,10 +1,10 @@
-# Journal 2.16.16
+# Journal 2.16.18
 
 <div align="center">
 
 ![Interface Version](https://img.shields.io/badge/Interface-30300-blue)
 ![WoW Version](https://img.shields.io/badge/WoW-3.3.5a-orange)
-[![Version](https://img.shields.io/badge/Version-2.16.16-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
+[![Version](https://img.shields.io/badge/Version-2.16.18-green)](https://github.com/EvilTactician/wow-mod-forever-journal)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
@@ -365,6 +365,15 @@ tables drop.
 
 Items only one faction can loot (the two Heads of Onyxia, most of the Trial of the Crusader's gear)
 are listed for that faction only.
+
+### Ordinary enemies
+
+On the Loot tab, **Ordinary enemies** under the bosses lists what a dungeon's or raid's other enemies
+drop, with who drops it and their chances (the dungeon sets' belts and bracers, raid trash
+drops, recipes). Search finds these items too. Only the place's own items are listed: anything that
+creatures outside the journal's dungeons and raids also drop is left out, like the shared world drop
+tables. Enemies that a script summons aren't covered, as the data doesn't say where they belong, and a
+holiday's creatures are left out.
 
 ### Quest drop chances
 

@@ -420,12 +420,31 @@ end
 -----------------------------------------
 -- loot (kept with the stamp)
 
-local function buildLoot(rows)
+-- What a loot list is asked by for the enemies that aren't bosses. Not in the boss list: they have
+-- loot only.
+J.ORDINARY = { key = 1000, name = "Ordinary enemies", ordinary = true }
+
+-- "<creature>-<chance>_..." -> { { name, chance }, ... }, best first
+local function buildDroppers(text, names)
+	if not text then return nil end
 	local list = {}
+	for creature, chance in tostring(text):gmatch("(%d+)%-(%d+)") do
+		table.insert(list, { name = names[tonumber(creature)] or "?", chance = tonumber(chance) })
+	end
+	return list
+end
+
+local function buildLoot(rows)
+	local list, names = {}, {}
 	for _, r in ipairs(rows) do
-		table.insert(list, { item = r[1], chance = r[2], flags = r[3], minCount = r[4], maxCount = r[5], quality = r[6],
-			class = r[7], subclass = r[8], invType = r[9], ilvl = r[10], reqLevel = r[11], boss = r[12],
-			name = Unescape(tostring(r[13])), classes = r[14] or 0, stages = r[15] or 0, faction = r[16] or 0 })
+		if r[1] == 0 then
+			names[r[2]] = Unescape(tostring(r[3]))
+		else
+			table.insert(list, { item = r[1], chance = r[2], flags = r[3], minCount = r[4], maxCount = r[5], quality = r[6],
+				class = r[7], subclass = r[8], invType = r[9], ilvl = r[10], reqLevel = r[11], boss = r[12],
+				name = Unescape(tostring(r[13])), classes = r[14] or 0, stages = r[15] or 0, faction = r[16] or 0,
+				droppers = buildDroppers(r[17], names), dropperCount = r[18] })
+		end
 	end
 	return list
 end
@@ -680,7 +699,8 @@ function J.Search(text, done)
 			elseif r[1] == "B" then
 				table.insert(out, { kind = "B", instance = r[2], boss = r[3] })
 			elseif r[1] == "L" then
-				table.insert(out, { kind = "L", instance = r[2], boss = r[3], variant = r[4], item = r[5], chance = r[6], quality = r[7] })
+				table.insert(out, { kind = "L", instance = r[2], boss = r[3], variant = r[4], item = r[5], chance = r[6], quality = r[7],
+					name = r[8] and Unescape(tostring(r[8])) })
 			end
 		end
 		return out

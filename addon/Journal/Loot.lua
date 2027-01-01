@@ -266,6 +266,11 @@ local function makeRow()
 		if bit.band(d.flags, LOOT.CHEST) ~= 0 then GameTooltip:AddLine("Found in the encounter's chest.", 0.8, 0.8, 0.8) end
 		if bit.band(d.flags, LOOT.CONDITION) ~= 0 then GameTooltip:AddLine("Has extra conditions (a quest, reputation or event).", 0.8, 0.8, 0.8, true) end
 		if bit.band(d.flags, LOOT.SHARED) ~= 0 then GameTooltip:AddLine("A world drop: many creatures can drop it.", 0.8, 0.8, 0.8, true) end
+		if d.droppers then
+			GameTooltip:AddLine("Dropped by:", 1, 0.82, 0)
+			for _, e in ipairs(d.droppers) do GameTooltip:AddDoubleLine("  " .. e.name, J.Chance(e.chance), 0.8, 0.8, 0.8, 1, 1, 1) end
+			if d.dropperCount > #d.droppers then GameTooltip:AddLine("  and " .. (d.dropperCount - #d.droppers) .. " more", 0.8, 0.8, 0.8) end
+		end
 		if self.bossName then GameTooltip:AddLine("Dropped by " .. self.bossName, 0.8, 0.8, 0.8) end
 		if isToken(d) then
 			local results = J.TokenResults(d.item)
@@ -298,6 +303,14 @@ local function makeRow()
 end
 
 local rows = J.CreatePool(makeRow)
+
+-- "Crimson Priest and 4 others"
+local function droppersText(d)
+	local first = d.droppers and d.droppers[1]
+	if not first then return nil end
+	local others = d.dropperCount - 1
+	return first.name .. (others == 1 and " and 1 other" or others > 1 and (" and " .. others .. " others") or "")
+end
 
 local function tagsText(d)
 	local parts = {}
@@ -370,7 +383,8 @@ function pane:Refresh(ctx)
 			r.name:SetTextColor(cr, cg, cb)
 			r.name:SetWidth(width - 150)
 			local kind = isToken(d) and "Token" or typeText(d)
-			if r.bossName then kind = (kind ~= "" and (kind .. "  -  ") or "") .. "|cffffd200" .. r.bossName .. "|r" end
+			local from = r.bossName or droppersText(d)
+			if from then kind = (kind ~= "" and (kind .. "  -  ") or "") .. "|cffffd200" .. from .. "|r" end
 			r.type:SetText(kind)
 			r.type:SetWidth(width - 120)
 			r.chance:SetText(J.Chance(d.chance))
@@ -393,7 +407,8 @@ function pane:Refresh(ctx)
 				empty:SetText(db.lootHideOther and "Nothing for this class or slot. Untick Hide Other, or pick All classes or All slots to see everything."
 					or "Nothing for this class or slot. Pick All classes or All slots to see everything.")
 			else
-				empty:SetText("This boss drops nothing the journal lists.")
+				empty:SetText(bossKey == J.ORDINARY.key and "The ordinary enemies here drop nothing of this place's own."
+					or "This boss drops nothing the journal lists.")
 			end
 			empty:Show()
 		else
