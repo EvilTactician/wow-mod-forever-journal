@@ -1952,6 +1952,32 @@ step("quests step by step", function ()
 	assert(textShown("Nothing to hand in yet"), "hand in isn't empty")
 	assert(textShown("Before you can hand in: Scarlet Monastery") and textShown("2 Holy Thing"), "what another dungeon still has missing")
 
+	-- A boss's button opens the loot; any other opens the step that lists the quest.
+	local show = find(function (f) return f.__kind == "Button" and type(rawget(f, "name")) == "table" and tostring(f.name.__text):find("2 Holy Thing") and f:IsVisible() end)
+	show.button.__scripts.OnClick(show.button)
+	tick(1)
+	assert(J.view.instance == 18 and J.view.tab == "loot" and not J.questWanted, "Show boss didn't open the other dungeon's loot")
+	local function onStep(title)
+		return find(function (f) return f.__kind == "Button" and f.selected and type(rawget(f, "title")) == "table" and tostring(f.title.__text):find(title) and f:IsVisible() end)
+	end
+	J.questWanted = { instance = 6, ids = { [214] = true } }
+	J.OpenInstance(6, { tab = "quests" })
+	tick(1)
+	assert(onStep("2%. Inside") and not J.questWanted, "sent for a quest in the log, it isn't on Inside")
+	J.questWanted = { instance = 6, ids = { [166] = true } }
+	J.OpenInstance(6, { tab = "quests" })
+	tick(1)
+	assert(onStep("1%. Before") and not J.questWanted, "sent for a quest to pick up, it isn't on Before")
+	local A, B = { id = 1 }, { id = 2 }
+	local function stepFor(rest, before, id)
+		return J.QuestPlanStepFor({ inside = { bosses = {}, people = {}, rest = rest }, before = { places = { { rows = before } } } }, { [id] = true })
+	end
+	assert(stepFor({ { quest = A } }, { { quest = B } }, 1) == "inside", "a quest in the log isn't shown inside")
+	assert(stepFor({ { quest = A } }, { { quest = A, finish = true } }, 1) == "inside", "a quest with more to do outside isn't shown inside")
+	assert(stepFor({ { quest = A, waiting = true } }, { { quest = A } }, 1) == "before", "a quest to pick up isn't shown under before")
+	assert(stepFor({ { quest = A, waiting = true } }, { { quest = B } }, 1) == "inside", "a quest only listed inside isn't shown there")
+	assert(stepFor({ { quest = A } }, {}, 2) == nil, "a quest that isn't listed has a step")
+
 	-- Opening a quest asks for that one, once.
 	open("Before")
 	from = #sent

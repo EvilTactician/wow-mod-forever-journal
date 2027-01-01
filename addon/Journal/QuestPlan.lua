@@ -649,3 +649,30 @@ function J.QuestPlanStep(plan, inThere)
 	if #plan.again.lines > 0 then return "again" end
 	return "before"
 end
+
+-- The step that lists any of some quests (a set of ids): inside when there's something to do for
+-- them in there by now, else where they're picked up; nil when they're on neither.
+function J.QuestPlanStepFor(plan, ids)
+	local waiting = false
+	local function toDo(quest, done, wait)
+		if not ids[quest.id] then return false end
+		waiting = true
+		return not done and not wait
+	end
+	for _, b in ipairs(plan.inside.bosses) do
+		for _, g in ipairs(b.goals) do
+			if toDo(g.quest, g.goal.done, g.waiting) then return "inside" end
+		end
+	end
+	for _, list in ipairs({ plan.inside.rest, plan.inside.people }) do
+		for _, r in ipairs(list) do
+			if toDo(r.quest, r.done, r.waiting) then return "inside" end
+		end
+	end
+	for _, p in ipairs(plan.before.places) do
+		for _, r in ipairs(p.rows) do
+			if ids[r.quest.id] then return "before" end
+		end
+	end
+	return waiting and "inside" or nil
+end
