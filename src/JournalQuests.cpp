@@ -49,6 +49,7 @@
 #include "StringFormat.h"
 #include "Timer.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include <algorithm>
 #include <map>
 #include <tuple>
@@ -483,7 +484,7 @@ namespace Journal::Quests
                 return true;
             ConditionList conditions = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_QUEST_AVAILABLE, q->GetQuestId());
             std::size_t before = conditions.size();
-            conditions.remove_if([](Condition const* c) { return c->ConditionType == CONDITION_SPAWNMASK; });
+            std::erase_if(conditions, [](Condition const* c) { return c->ConditionType == CONDITION_SPAWNMASK; });
             return conditions.size() < before && !DisableMgr::IsDisabledFor(DISABLE_TYPE_QUEST, q->GetQuestId(), player)
                 && player->SatisfyQuestStatus(q, false) && player->SatisfyQuestExclusiveGroup(q, false)
                 && player->SatisfyQuestClass(q, false) && player->SatisfyQuestRace(q, false)

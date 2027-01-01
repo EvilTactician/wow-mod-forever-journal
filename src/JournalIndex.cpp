@@ -79,7 +79,7 @@ namespace Journal::Index
 
         // Bumped when rows the addon keeps under the stamp (instances, bosses, loot) change shape,
         // so it asks for them again.
-        constexpr uint32 DATA_REVISION = 6;
+        constexpr uint32 DATA_REVISION = 7;
 
         // mod-individual-progression states (IndividualProgression.h)
         constexpr uint8 IP_BLACKWING_LAIR = 1;   // passed Molten Core
@@ -1560,6 +1560,28 @@ namespace Journal::Index
         }
 
 
+        // Every creature a spawn can be. The core kept up to three in the spawn itself (id2, id3) until
+        // the spawn_entry table came, which has them all. Templates, so that either one compiles.
+        template<class Mgr, class Data>
+        std::vector<uint32> EntriesOf(Mgr const& mgr, ObjectGuid::LowType spawnId, Data const& data)
+        {
+            std::vector<uint32> entries = { data.id };
+            auto add = [&entries](uint32 entry)
+            {
+                if (entry && std::find(entries.begin(), entries.end(), entry) == entries.end())
+                    entries.push_back(entry);
+            };
+            if constexpr (requires { data.id2; data.id3; })
+            {
+                add(data.id2);
+                add(data.id3);
+            }
+            else if (auto const* choices = mgr.GetSpawnEntries(SPAWN_TYPE_CREATURE, spawnId))
+                for (auto const& choice : *choices)
+                    add(choice.entry);
+            return entries;
+        }
+
         // The enemies that aren't bosses or rares, for their loot. Only what's spawned: nothing tells
         // where a script's summons belong. A holiday's creatures are left out.
         void BuildOrdinary()
@@ -1630,7 +1652,7 @@ namespace Journal::Index
                     continue;
                 auto half = halfOf.find(&data);
                 std::size_t instance = half != halfOf.end() ? half->second : sData.byMap.find(data.mapid)->second;
-                for (uint32 id : { data.id, data.id2, data.id3 })
+                for (uint32 id : EntriesOf(*sObjectMgr, spawnId, data))
                 {
                     uint32 entry = id ? BaseEntry(id) : 0;
                     if (!entry || taken.count(entry) || !sObjectMgr->GetCreatureTemplate(entry))
@@ -1654,7 +1676,7 @@ namespace Journal::Index
             std::unordered_set<uint32> tables;
             for (auto const& [spawnId, data] : sObjectMgr->GetAllCreatureData())
                 if (!sData.journalMaps.count(data.mapid))
-                    for (uint32 id : { data.id, data.id2, data.id3 })
+                    for (uint32 id : EntriesOf(*sObjectMgr, spawnId, data))
                         if (CreatureTemplate const* t = id ? sObjectMgr->GetCreatureTemplate(id) : nullptr)
                             if (t->lootid)
                                 tables.insert(t->lootid);
